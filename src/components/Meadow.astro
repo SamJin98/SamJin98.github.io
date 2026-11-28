@@ -26,6 +26,8 @@
     bottom: 0;
     width: 100%;
     height: var(--meadow-height, calc(var(--paint-width) * 0.145));
+    /* Under the text, should an animal wander that high */
+    z-index: -1;
     pointer-events: none;
   }
 </style>
@@ -197,9 +199,9 @@
       c = mix(c, uTip, smoothstep(0.65, 1.0, s) * 0.3 * (1.0 - petals));
       c = mix(c, bloom, petals);
       // Pressed grass shows its dark underside; an animal casts a shadow
-      c = mix(c, uPressed, press * 0.5 * (1.0 - petals) * (1.0 - uNight));
+      c = mix(c, uPressed, press * 0.32 * (1.0 - petals) * (1.0 - uNight));
       float ao = mix(0.6, 1.0, smoothstep(0.0, 0.8, s))
-        * (1.0 - press * 0.4 * (1.0 - s * 0.25))
+        * (1.0 - press * 0.28 * (1.0 - s * 0.25))
         * (1.0 - shade * 0.4 * (1.0 - s * 0.5));
       c *= mix(ao, 1.0, petals) * (1.0 - aBlade.x * 0.1);
       // At night some tips hold a faint light where the pointer has been
@@ -364,7 +366,7 @@
     {
       // Sheep
       cells: 0,
-      height: 0.36,
+      height: 0.32,
       body: { pin: [80, 80], at: [0, -70], scale: 1 },
       head: { pin: [60, 72], at: [56, -86], scale: 0.8 },
       legs: { pin: [80, 22], scale: 0.5, y: -62, x: [-40, -24, 24, 40] }
@@ -372,7 +374,7 @@
     {
       // Cow
       cells: 3,
-      height: 0.45,
+      height: 0.4,
       body: { pin: [80, 80], at: [0, -74], scale: 1 },
       head: { pin: [56, 66], at: [66, -98], scale: 0.85 },
       legs: { pin: [80, 22], scale: 0.56, y: -70, x: [-54, -36, 36, 54] }
