@@ -141,8 +141,9 @@ const canonical = new URL(Astro.url.pathname, Astro.site)
       <div class="cloud"></div>
       <div class="cloud"></div>
       <div class="cloud"></div>
+      <div class="sun-glow"></div>
     </div>
-    <!-- The sun or moon: it glows as the pointer nears and switches the theme when pressed.
+    <!-- The sun or moon: it warms as the pointer nears and switches the theme when pressed.
          The header button does the same for keyboards and screen readers. -->
     <button
       class="page-sun"
@@ -166,47 +167,46 @@ const canonical = new URL(Astro.url.pathname, Astro.site)
     </div>
     <Meadow />
     <script>
-      // The sky notices the pointer: clouds drift out of its way and settle
-      // back, and the sun or moon glows brighter the nearer it comes
+      // The sky leans a little with the pointer, the way a near thing moves
+      // against a far one: each cloud shifts a few pixels, the larger ones
+      // more. The sun or moon warms slightly as the pointer comes near.
       const clouds = [...document.querySelectorAll<HTMLElement>('.cloud')]
       const sun = document.querySelector<HTMLElement>('.page-sun')
+      const glow = document.querySelector<HTMLElement>('.sun-glow')
       const still = matchMedia('(prefers-reduced-motion: reduce)').matches
-      const pushed = new Map<HTMLElement, [number, number]>()
-      let queued = false
-      let x = 0
-      let y = 0
+      const depths = [14, 9, 11, 6]
+      let frame = 0
+      let x = 0.5
+      let y = 0.5
+      let nowX = 0.5
+      let nowY = 0.5
+      let near = 0
+      let nowNear = 0
 
-      const react = () => {
-        queued = false
-        for (const cloud of clouds) {
-          const box = cloud.getBoundingClientRect()
-          if (!box.width) continue
-          const [px, py] = pushed.get(cloud) ?? [0, 0]
-          // Where the cloud rests, without the push it already has
-          const dx = box.left + box.width / 2 - px - x
-          const dy = box.top + box.height / 2 - py - y
-          const reach = box.width * 0.9
-          const distance = Math.hypot(dx, dy) || 1
-          const push = distance < reach ? (1 - distance / reach) ** 2 * box.width * 0.45 : 0
-          const next: [number, number] = [(dx / distance) * push, (dy / distance) * push * 0.5]
-          pushed.set(cloud, next)
-          cloud.style.translate = `${next[0].toFixed(1)}px ${next[1].toFixed(1)}px`
-        }
-        if (sun) {
-          const box = sun.getBoundingClientRect()
-          const distance = Math.hypot(box.left + box.width / 2 - x, box.top + box.height / 2 - y)
-          sun.style.setProperty('--near', Math.max(0, 1 - distance / (box.width * 3)).toFixed(3))
-        }
+      const ease = () => {
+        nowX += (x - nowX) * 0.04
+        nowY += (y - nowY) * 0.04
+        nowNear += (near - nowNear) * 0.06
+        clouds.forEach((cloud, i) => {
+          const depth = depths[i % depths.length]
+          cloud.style.translate = `${((0.5 - nowX) * depth * 2).toFixed(2)}px ${((0.5 - nowY) * depth * 0.6).toFixed(2)}px`
+        })
+        glow?.style.setProperty('--near', nowNear.toFixed(3))
+        const settled =
+          Math.abs(x - nowX) < 0.001 && Math.abs(y - nowY) < 0.001 && Math.abs(near - nowNear) < 0.004
+        frame = settled ? 0 : requestAnimationFrame(ease)
       }
 
       if (!still)
         addEventListener('pointermove', event => {
-          x = event.clientX
-          y = event.clientY
-          if (!queued) {
-            queued = true
-            requestAnimationFrame(react)
+          x = event.clientX / innerWidth
+          y = event.clientY / innerHeight
+          if (sun) {
+            const box = sun.getBoundingClientRect()
+            const distance = Math.hypot(box.left + box.width / 2 - event.clientX, box.top + box.height / 2 - event.clientY)
+            near = box.width ? Math.max(0, 1 - distance / (box.width * 4)) ** 1.5 : 0
           }
+          if (!frame) frame = requestAnimationFrame(ease)
         })
     </script>
   </body>

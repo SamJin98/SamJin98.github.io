@@ -102,8 +102,8 @@
         transparent calc(50% + 46rem)
       ),
       var(--paper) top center / 44rem auto repeat;
-    --meadow-height: calc(var(--paint-width) * 0.085);
-    padding-bottom: calc(var(--paint-width) * 0.068);
+    --meadow-height: calc(var(--paint-width) * 0.13);
+    padding-bottom: calc(var(--paint-width) * 0.076);
   }
 
   .page-sky,
@@ -161,8 +161,6 @@
     aspect-ratio: 600 / 420;
     background: var(--clouds) 0 0 / 300% 100% no-repeat;
     animation: drift 70s ease-in-out infinite alternate;
-    /* Pushed aside by the pointer, then settling back */
-    transition: translate 1.6s cubic-bezier(0.2, 0.7, 0.2, 1);
   }
 
   .cloud:nth-child(1) {
@@ -210,9 +208,11 @@
     }
   }
 
-  /* The sun or moon in the corner is a button over the painted one. A halo
-     grows around it as the pointer comes near, and pressing it changes
-     day to night. */
+  /* The sun or moon in the corner is a button over the painted one:
+     pressing it changes day to night. As the pointer comes near, the air
+     around it warms a little: a soft light, brightest at the centre and
+     gone well before its edge, with no outline. It lives in the clouds'
+     layer, which clips it, so it adds nothing to the page's width. */
   .page-sun {
     display: none;
     position: absolute;
@@ -223,25 +223,30 @@
     translate: -50% -50%;
     border-radius: 50%;
     cursor: pointer;
+    transition: scale 0.5s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+
+  .sun-glow {
+    position: absolute;
+    top: calc(var(--paint-width) * 0.068);
+    left: 95%;
+    width: calc(var(--paint-width) * 0.3);
+    aspect-ratio: 1;
+    translate: -50% -50%;
     --near: 0;
-    --halo: oklch(0.9 0.14 90);
-    /* The halo is a shadow, so it adds nothing to the page's width */
-    box-shadow:
-      0 0 calc(var(--paint-width) * 0.05) 0
-        color-mix(in oklab, var(--halo) calc(var(--near) * 62%), transparent),
-      inset 0 0 calc(var(--paint-width) * 0.02) 0
-        color-mix(in oklab, var(--halo) calc(var(--near) * 34%), transparent);
-    transition:
-      scale 0.5s cubic-bezier(0.2, 0.7, 0.2, 1),
-      box-shadow 0.4s;
+    --halo: oklch(0.88 0.13 85);
+    opacity: var(--near);
+    background: radial-gradient(
+      circle closest-side,
+      color-mix(in oklab, var(--halo) 34%, transparent),
+      color-mix(in oklab, var(--halo) 20%, transparent) 22%,
+      color-mix(in oklab, var(--halo) 8%, transparent) 48%,
+      transparent
+    );
   }
 
-  .dark .page-sun {
-    --halo: oklch(0.88 0.05 250);
-  }
-
-  .page-sun:hover {
-    --near: 1.35;
+  .dark .sun-glow {
+    --halo: oklch(0.86 0.04 250);
   }
 
   .page-sun:active {

@@ -4,8 +4,8 @@ public/paint/animals-{light,dark}.webp.
 
 Each animal is first blocked in as flat shapes, then painted over with short
 thick brush strokes that take their colour from the shape under them, and
-lit from the upper left like the rest of the page. One row of cells, every
-animal facing right with its feet on the bottom of its cell.
+lit from the upper left like the rest of the page. One row of cells: body,
+head and leg for the sheep, then the same for the cow.
 
 Drawn from a fixed seed. Needs numpy and Pillow.
 
@@ -23,40 +23,55 @@ spec = importlib.util.spec_from_file_location("paper", HERE / "paint-paper.py")
 paper = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(paper)
 
-W, H = 320, 220
+W, H = 160, 160
 SEED = 20261128
 
-
-def sheep(d):
-    wool, shade, dark = "#efe6d3", "#d3c6ab", "#3b332d"
-    for x in (104, 128, 196, 220):
-        d.rectangle([x, 140, x + 12, 212], fill=dark)
-    d.ellipse([62, 62, 252, 168], fill=wool)
-    d.ellipse([70, 112, 244, 170], fill=shade)
-    d.ellipse([78, 58, 236, 150], fill=wool)
-    d.ellipse([48, 84, 84, 120], fill=wool)
-    d.ellipse([232, 70, 290, 126], fill=dark)
-    d.ellipse([222, 62, 250, 84], fill=dark)
-    d.ellipse([226, 52, 270, 86], fill=wool)
+# Each animal is painted in three parts, so it can walk: a body, a head that
+# turns on the neck, and one leg that is drawn four times. Parts face right.
 
 
-def cow(d):
+def sheep_body(d):
+    wool, shade = "#efe6d3", "#d3c6ab"
+    d.ellipse([14, 42, 146, 122], fill=wool)
+    d.ellipse([20, 82, 140, 124], fill=shade)
+    d.ellipse([24, 38, 136, 108], fill=wool)
+    d.ellipse([4, 58, 30, 86], fill=wool)
+
+
+def sheep_head(d):
+    wool, dark = "#efe6d3", "#3b332d"
+    d.ellipse([52, 52, 116, 108], fill=dark)
+    d.ellipse([40, 44, 66, 62], fill=dark)
+    d.ellipse([44, 30, 96, 66], fill=wool)
+
+
+def sheep_leg(d):
+    d.rounded_rectangle([70, 18, 90, 150], radius=8, fill="#3b332d")
+
+
+def cow_body(d):
     hide, shade, patch, dark, pink = "#eee7da", "#d2c8b6", "#7b4a2d", "#3a2a20", "#d9a79a"
-    for x in (66, 96, 204, 232):
-        d.rectangle([x, 132, x + 15, 204], fill=hide)
-        d.rectangle([x, 200, x + 15, 212], fill=dark)
-    d.line([52, 78, 40, 150], fill=hide, width=6)
-    d.ellipse([33, 144, 47, 166], fill=dark)
-    d.rounded_rectangle([46, 62, 256, 152], radius=38, fill=hide)
-    d.ellipse([60, 118, 246, 156], fill=shade)
-    d.ellipse([150, 138, 190, 164], fill=pink)
-    d.ellipse([70, 58, 150, 122], fill=patch)
-    d.ellipse([168, 80, 226, 140], fill=patch)
-    d.ellipse([120, 100, 160, 132], fill=patch)
-    d.rounded_rectangle([238, 40, 300, 104], radius=20, fill=patch)
-    d.ellipse([268, 74, 310, 112], fill=hide)
-    d.ellipse([226, 34, 250, 52], fill=patch)
-    d.polygon([(256, 42), (262, 22), (270, 42)], fill="#e8dcc0")
+    d.line([16, 54, 8, 108], fill=hide, width=6)
+    d.ellipse([2, 102, 15, 122], fill=dark)
+    d.rounded_rectangle([10, 40, 150, 114], radius=32, fill=hide)
+    d.ellipse([20, 86, 142, 118], fill=shade)
+    d.ellipse([84, 104, 116, 126], fill=pink)
+    d.ellipse([24, 36, 80, 90], fill=patch)
+    d.ellipse([96, 52, 138, 100], fill=patch)
+    d.ellipse([62, 70, 92, 96], fill=patch)
+
+
+def cow_head(d):
+    hide, patch = "#eee7da", "#7b4a2d"
+    d.rounded_rectangle([48, 44, 112, 108], radius=20, fill=patch)
+    d.ellipse([84, 76, 126, 114], fill=hide)
+    d.ellipse([36, 40, 60, 58], fill=patch)
+    d.polygon([(66, 46), (72, 24), (80, 46)], fill="#e8dcc0")
+
+
+def cow_leg(d):
+    d.rounded_rectangle([70, 18, 90, 140], radius=8, fill="#eee7da")
+    d.rounded_rectangle([70, 136, 90, 150], radius=4, fill="#3a2a20")
 
 
 def paint(rng, block):
@@ -69,7 +84,7 @@ def paint(rng, block):
     colour = np.zeros((H, W, 3))
     alpha = np.zeros((H, W))
     height = np.zeros((H, W))
-    for count, (l0, l1), (w0, w1) in ((420, (26, 44), (12, 19)), (1500, (9, 18), (5, 9))):
+    for count, (l0, l1), (w0, w1) in ((200, (22, 38), (10, 16)), (700, (9, 17), (5, 8))):
         for _ in range(count):
             cy, cx = pts[rng.integers(len(pts))]
             c = target[cy, cx, :3] * rng.uniform(0.9, 1.08) + rng.normal(0, 0.012, 3)
@@ -95,7 +110,10 @@ def paint(rng, block):
 
 def main():
     rng = np.random.default_rng(SEED)
-    cells = [paint(rng, block) for block in (sheep, cow)]
+    cells = [
+        paint(rng, block)
+        for block in (sheep_body, sheep_head, sheep_leg, cow_body, cow_head, cow_leg)
+    ]
     rgb = np.concatenate([c for c, _ in cells], axis=1)
     a = np.concatenate([a for _, a in cells], axis=1)
     for name, tint in (("light", None), ("dark", np.array([0.5, 0.52, 0.66]))):

@@ -1,15 +1,17 @@
 ---
-// The meadow at the foot of every page, painted in two steps on the GPU.
-// First the field itself is drawn: a few thousand touches of grass and
-// flowers, each bent into an arc by the wind, by gusts crossing the field,
-// and by the animals that wander through now and then. The pointer combs
-// the grass the way it moves, and the trail it leaves springs back slowly
-// and holds a little light: moonlight at night, sun by day. Fireflies
-// drift over the field at night and butterflies by day; more of them rise
-// where the pointer passes.
-// Then the whole picture is worked over like thick oil paint: colours are
-// pulled into flat dabs, and the dabs are lit from the upper left so their
-// edges and bristle furrows catch the light.
+// The meadow at the foot of every page, painted on the GPU.
+//
+// 1. The field is drawn: thousands of thin blades in rows from the far edge
+//    to the near one, tall and short in patches. Wind crosses it in slow
+//    gusts with faster ripples inside them. The pointer presses the grass
+//    down the way it moves; a small spring simulation holds it there for a
+//    moment and lets it swing back, taking its neighbours with it. Pressed
+//    grass shows its dark underside by day and a faint glow on some tips at
+//    night. Now and then a sheep or a cow walks through, grazes, and leaves.
+// 2. The picture is worked over like thick oil paint: colours are pulled
+//    into flat dabs, and the dabs are lit from the upper left.
+// 3. Fireflies (night) or butterflies (day) are drawn on top.
+//
 // With reduced motion it is painted once and left still, with no animals.
 // Without WebGL 2 the canvas stays empty and the painted ground shows.
 ---
@@ -30,66 +32,44 @@
 
 <script>
   type RGB = [number, number, number]
-
-  interface Animal {
-    kind: number // which cell of the sprite sheet
-    x: number
-    y: number // where its feet stand
-    size: number // height on screen
-    direction: 1 | -1
-    born: number
-    life: number
-    pace: number
-    phase: number
-    startled: number // when the pointer last came too close
-  }
+  const hex = (colour: string): RGB =>
+    [1, 3, 5].map(i => parseInt(colour.slice(i, i + 2), 16) / 255) as RGB
 
   const palettes = {
     light: {
-      groundFar: [122, 136, 62] as RGB,
-      groundNear: [58, 78, 36] as RGB,
-      far: [150, 160, 76] as RGB,
-      near: [66, 94, 44] as RGB,
-      // Odd touches mixed into the greens: straw, lime, a cool blue-green
-      accents: [[204, 186, 92], [176, 194, 88], [74, 110, 70], [220, 206, 128]] as RGB[],
-      flowers: [
-        [122, 108, 196],
-        [154, 144, 208],
-        [192, 87, 127],
-        [214, 162, 51],
-        [232, 228, 236],
-        [233, 178, 60],
-        [207, 74, 58]
-      ] as RGB[],
+      soil: hex('#3d4a24'),
+      root: hex('#1d3a1c'),
+      deep: hex('#3a6630'),
+      fresh: hex('#7f9c40'),
+      dry: hex('#bcab66'),
+      patch: hex('#9aa84c'),
+      tip: hex('#c0bd76'),
+      pressed: hex('#22200f'),
+      glow: hex('#000000'),
+      blooms: ['#f6efe0', '#f2bf3a', '#e98aa0', '#9c8fd6'].map(hex),
       relief: 1,
-      shine: 0.36,
-      glow: [0.2, 0.16, 0.04] as RGB
+      shine: 0.3
     },
     dark: {
-      groundFar: [50, 60, 34] as RGB,
-      groundNear: [22, 31, 17] as RGB,
-      far: [66, 78, 42] as RGB,
-      near: [26, 38, 22] as RGB,
-      accents: [[92, 88, 46], [76, 92, 48], [24, 50, 46], [100, 96, 64]] as RGB[],
-      flowers: [
-        [84, 75, 143],
-        [108, 100, 156],
-        [132, 65, 95],
-        [147, 114, 45],
-        [138, 136, 150],
-        [154, 122, 48],
-        [138, 58, 48]
-      ] as RGB[],
+      soil: hex('#141c12'),
+      root: hex('#0b1710'),
+      deep: hex('#16301f'),
+      fresh: hex('#2f4a2a'),
+      dry: hex('#4c4a30'),
+      patch: hex('#3a4a2c'),
+      tip: hex('#56603e'),
+      pressed: hex('#0e1a14'),
+      glow: hex('#6fd9b8'),
+      blooms: ['#8f8c86', '#8d7430', '#84506a', '#5d5690'].map(hex),
       relief: 0.8,
-      shine: 0.22,
-      glow: [0.26, 0.34, 0.5] as RGB
+      shine: 0.16
     }
   }
 
   // Shared by every shader that needs to know where the field starts
   const TOP = /* glsl */ `
     float top(float x) {
-      return uSize.y * (0.36 + 0.035 * sin(x * 0.011) + 0.02 * sin(x * 0.037 + 2.0));
+      return uSize.y * (0.46 + 0.024 * sin(x * 0.011) + 0.014 * sin(x * 0.037 + 2.0));
     }`
 
   const NOISE = /* glsl */ `
@@ -113,124 +93,122 @@
       gl_Position = vec4(aCorner, 0.0, 1.0);
     }`
 
-  // The earth under the grass, so nothing shows between the touches
+  // The earth under the grass, so nothing shows between the blades
   const GROUND_FS = /* glsl */ `#version 300 es
     precision highp float;
     uniform vec2 uSize;
-    uniform vec3 uGroundFar, uGroundNear, uGlow;
-    uniform sampler2D uTrail;
+    uniform vec3 uSoil, uRoot;
     in vec2 vUv;
     out vec4 outColor;
     ${TOP}
     ${NOISE}
     void main() {
       vec2 p = vec2(vUv.x, 1.0 - vUv.y) * uSize;
-      float edge = top(p.x) + 5.0;
+      float edge = top(p.x) + 6.0;
       if (p.y < edge) discard;
       float depth = (p.y - edge) / (uSize.y - edge);
-      vec3 c = mix(uGroundFar, uGroundNear, depth) * (0.9 + 0.2 * noise(p * 0.06));
-      c += uGlow * texture(uTrail, vUv).g * 0.6;
+      vec3 c = mix(uSoil, uRoot, depth) * (0.9 + 0.2 * noise(p * 0.06));
       outColor = vec4(c, 1.0);
     }`
 
-  // The trail the pointer leaves: how far the grass is combed left or
-  // right at each spot. It fades a little every frame, and the pointer
-  // adds to it along its path, in the direction it is moving.
-  const TRAIL_FS = /* glsl */ `#version 300 es
-    precision highp float;
-    uniform sampler2D uTrail;
-    uniform vec2 uSize;
-    uniform vec4 uStroke;  // from x, y, to x, y
-    uniform vec3 uComb;    // direction -1..1, strength, light
-    in vec2 vUv;
-    out vec4 outColor;
-    void main() {
-      vec4 was = texture(uTrail, vUv);
-      float lean = was.r * 2.0 - 1.0;
-      float glow = max(0.0, was.g * 0.988 - 0.002);
-      lean *= 0.965;
-      lean -= sign(lean) * min(abs(lean), 0.004);
-      vec2 p = vec2(vUv.x, 1.0 - vUv.y) * uSize;
-      vec2 a = uStroke.xy, b = uStroke.zw;
-      vec2 ab = b - a;
-      float along = clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-4), 0.0, 1.0);
-      float d = length((p - (a + ab * along)) * vec2(1.0, 1.25));
-      float touch = exp(-d * d / (46.0 * 46.0)) * uComb.y;
-      lean = mix(lean, uComb.x, clamp(touch, 0.0, 1.0));
-      // Light gathers where the pointer has been, a little wider than the comb
-      glow = max(glow, exp(-d * d / (64.0 * 64.0)) * uComb.z);
-      outColor = vec4(lean * 0.5 + 0.5, glow, 0.0, 1.0);
-    }`
-
-  // One touch of grass or one flower smear, bent into an arc
+  // One blade of grass, or one flower on its stem, bent into an arc
   const BLADE_VS = /* glsl */ `#version 300 es
     precision highp float;
     layout(location = 0) in vec2 aBlade; // side -1..1, along 0..1
     layout(location = 1) in vec4 aRoot;  // x, depth, two seeds
-    layout(location = 2) in vec4 aKind;  // flower, seed, height, width
+    layout(location = 2) in vec4 aKind;  // flower, seed, two more seeds
     uniform vec2 uSize;
-    uniform float uTime, uMotion;
-    uniform sampler2D uTrail;
-    uniform vec4 uMobs[4];   // x, y, reach, strength
-    uniform vec3 uFar, uNear, uGlow;
-    uniform vec3 uAccents[4];
-    uniform vec3 uFlowers[7];
+    uniform float uTime, uMotion, uNight, uUnit;
+    uniform sampler2D uField;  // lean, press, glow from the spring field
+    uniform vec4 uMobs[4];     // x, y, reach, strength
+    uniform vec3 uRootTint, uDeep, uFresh, uDry, uPatch, uTip, uPressed, uGlow;
+    uniform vec3 uBlooms[4];
     out vec3 vColour;
     ${TOP}
+    ${NOISE}
     float rnd(float s, float k) { return fract(sin(s * k) * 43758.5453); }
     void main() {
       float x = aRoot.x, depth = aRoot.y, flower = aKind.x, seed = aKind.y;
-      float size = 0.7 + depth * 0.8;
+      float h1 = aRoot.z, h2 = aRoot.w, h3 = aKind.z, h4 = aKind.w, h5 = rnd(seed, 311.7);
       float edge = top(x);
-      float y = edge + (uSize.y - edge) * depth * 1.04 + (aRoot.z - 0.2) * 7.0 * size;
-      float h = aKind.z * size, w = aKind.w * size;
+      float y = edge + (uSize.y - edge) * pow(depth, 1.15) * 1.08 + (h1 - 0.3) * 6.0 * (0.6 + depth) * uUnit;
+      // The ground as if seen from above, for patches and wind
+      vec2 root = vec2(x, y * 3.0) / uUnit;
 
-      // Wind: a steady lean, a wave rolling across the field, gusts that
-      // travel through it, and each touch's own flutter
-      float gust = pow(max(0.0, sin(uTime * 0.33 - x * 0.0035)), 3.0);
-      float wind = 0.1
-        + sin(uTime * 1.1 + x * 0.012 + y * 0.03) * 0.2
-        + gust * 0.42
-        + sin(uTime * 2.6 + aRoot.w * 6.283) * (0.05 + gust * 0.09);
+      // Grass grows in clumps and in taller and shorter patches
+      float clump = noise(root * 0.05);
+      float meadowPatch = noise(root * 0.012 + 11.0);
+      float size = mix(17.0, 82.0, pow(depth, 1.25)) * uUnit;
+      float h = size * mix(0.5, 1.2, h3) * mix(0.6, 1.2, clump) * mix(0.75, 1.12, meadowPatch);
+      h = mix(h, size * (0.95 + 0.3 * h3), flower);
 
-      // The pointer's trail combs the touches over; animals push them aside
-      vec4 trail = texture(uTrail, vec2(x / uSize.x, 1.0 - (y - h * 0.4) / uSize.y));
-      float combed = trail.r * 2.0 - 1.0;
-      float push = combed * 1.5;
+      // Animals flatten the grass under them and part it around them
+      float trample = 0.0, shade = 0.0, away = 0.0;
       for (int i = 0; i < 4; i++) {
-        vec2 from = vec2(x, y) - uMobs[i].xy;
-        push += sign(from.x) * pow(max(0.0, 1.0 - length(from * vec2(1.0, 2.2)) / max(uMobs[i].z, 1.0)), 2.0)
-          * 0.9 * uMobs[i].w;
+        vec4 mob = uMobs[i];
+        vec2 d = (vec2(x, y) - mob.xy) / max(mob.z, 1.0);
+        d.y *= 2.4;
+        float inside = (1.0 - dot(d, d)) * mob.w;
+        if (inside > 0.0) {
+          inside *= inside;
+          trample = max(trample, inside);
+          away += sign(d.x) * inside;
+        }
+        vec2 foot = d - vec2(0.25, 0.1);
+        shade = max(shade, (1.0 - min(dot(foot, foot) * 0.8, 1.0)) * mob.w);
       }
 
-      float lean = (aRoot.w - 0.5) * mix(0.8, 0.3, flower);
-      // Combed grass lies flatter and moves less in the wind
-      float bend = lean * (1.0 - abs(combed) * 0.7)
-        + wind * uMotion * mix(1.0, 0.8, flower) * (1.0 - abs(combed) * 0.6) + push;
+      // The spring field: which way the pointer pressed the grass, how
+      // hard, and how much light is left in it
+      vec3 field = texture(uField, vec2(x / uSize.x, (y - h * 0.3) / uSize.y)).xyz;
+      float lean = (field.x * 2.0 - 1.0) * 1.55;
+      float press = field.y;
+      h *= (1.0 - 0.6 * trample) * (1.0 - 0.3 * press);
+      float w = mix(max(h * mix(0.1, 0.16, h4), 2.4 * uUnit), h * 0.05, flower);
+
+      // Wind: slow gusts cross the field, quicker ripples run inside them,
+      // and every blade flutters a little on its own
+      float gust = noise(vec2(root.x * 0.0011 - uTime * 0.11, root.y * 0.004));
+      gust = gust * gust * (3.0 - 2.0 * gust);
+      float ripple = noise(vec2(root.x * 0.0055 - uTime * 0.75, root.y * 0.012)) * 2.0 - 1.0;
+      float flutter = sin(uTime * (2.4 + h1 * 1.6) + h2 * 6.2831853 + root.x * 0.014);
+      float wind = uMotion * 1.15 * (0.1 + 0.62 * gust + 0.14 * ripple + 0.06 * flutter + flower * 0.1 * flutter);
+
+      float own = (h2 * 2.0 - 1.0) * mix(0.08, 0.42, h1) * (1.0 - flower * 0.7);
+      float bend = clamp(own * (1.0 - press * 0.6) + wind * (1.0 - press * 0.5) + lean * (1.0 + flower * 0.4) + away * 0.9, -1.5, 1.5);
+      if (abs(bend) < 1e-3) bend = 1e-3;
+
       float s = aBlade.y;
       float arc = bend * s;
-      vec2 spine = vec2(x, y) + vec2(sin(arc), -cos(arc)) * h * s;
+      vec2 spine = vec2(x + h * (1.0 - cos(arc)) / bend, y - h * sin(arc) / bend);
       vec2 across = vec2(cos(arc), sin(arc));
-      // Grass is round at the foot and drawn up to a point; a flower is a
-      // spindle, pointed at both ends
-      float leaf = pow(1.0 - s, 0.7) * (0.55 + 0.45 * smoothstep(0.0, 0.2, s));
-      float spindle = pow(sin(3.14159 * clamp(s, 0.0, 1.0)), 0.8);
-      vec2 p = spine + across * aBlade.x * w * 0.5 * mix(leaf, spindle, flower);
+      // A blade tapers to a point; a flower is a thin stem with a head
+      float taper = pow(max(1.0 - s, 0.0), 0.62);
+      float head = sqrt(max(sin(clamp((s - 0.78) / 0.22, 0.0, 1.0) * 3.14159), 0.0));
+      float profile = mix(taper, 0.3 + head * 2.6, flower);
+      vec2 p = spine + across * aBlade.x * w * 0.5 * profile;
 
-      float mixed = clamp(depth + (rnd(seed, 127.1) - 0.5) * 0.5, 0.0, 1.0);
-      vec3 green = mix(uFar, uNear, mixed) * mix(0.8, 1.18, rnd(seed, 311.7));
-      if (rnd(seed, 74.7) < 0.14 * (1.2 - depth)) green = uAccents[int(rnd(seed, 19.3) * 3.99)];
-      // Darker at the foot, lighter toward the tip and on the lit side
-      green *= mix(0.7, 1.14, s) * (1.0 - aBlade.x * 0.1);
-      // Combed over, a touch shows more of its lit side
-      green *= 1.0 + abs(combed) * 0.22;
-      vec3 petal = uFlowers[int(rnd(seed, 53.9) * 6.99)] * mix(0.86, 1.08, s);
-      vColour = mix(green, petal, flower) / 255.0;
-      // The trail holds light, strongest on the tips
-      vColour += uGlow * trail.g * (0.35 + 0.65 * s);
+      // Dark at the root, its own green up the blade, paler at the tip
+      vec3 tint = mix(mix(uFresh, uDeep, h2 * 0.75), uDry, smoothstep(0.86, 0.98, h4) * 0.7);
+      tint = mix(tint, uPatch, smoothstep(0.55, 0.9, meadowPatch) * 0.45) * mix(1.06, 0.9, depth);
+      float petals = flower * step(0.8, s);
+      vec3 bloom = uBlooms[int(rnd(seed, 53.9) * 3.99)];
+      vec3 c = mix(uRootTint, tint, max(smoothstep(0.0, 0.6, s), petals));
+      c = mix(c, uTip, smoothstep(0.65, 1.0, s) * 0.3 * (1.0 - petals));
+      c = mix(c, bloom, petals);
+      // Pressed grass shows its dark underside; an animal casts a shadow
+      c = mix(c, uPressed, press * 0.5 * (1.0 - petals) * (1.0 - uNight));
+      float ao = mix(0.6, 1.0, smoothstep(0.0, 0.8, s))
+        * (1.0 - press * 0.4 * (1.0 - s * 0.25))
+        * (1.0 - shade * 0.4 * (1.0 - s * 0.5));
+      c *= mix(ao, 1.0, petals) * (1.0 - aBlade.x * 0.1);
+      // At night some tips hold a faint light where the pointer has been
+      float lit = field.z * step(0.58, h3) * (0.6 + 0.4 * h5);
+      c += uGlow * lit * smoothstep(0.25, 1.0, s) * 0.34 * uNight;
+      vColour = c;
 
-      // Nearer touches cover farther ones; flowers go in a little late
-      float order = (y + flower * h * 0.55) / uSize.y;
+      // Nearer blades cover farther ones
+      float order = y / (uSize.y * 1.3);
       gl_Position = vec4(p.x / uSize.x * 2.0 - 1.0, 1.0 - p.y / uSize.y * 2.0, 0.9 - order * 0.9, 1.0);
     }`
 
@@ -240,39 +218,40 @@
     out vec4 outColor;
     void main() { outColor = vec4(vColour, 1.0); }`
 
-  // A sheep or a cow, one cell of the sprite sheet
+  // One part of an animal (body, head or leg), turned about its joint
   const MOB_VS = /* glsl */ `#version 300 es
     precision highp float;
     layout(location = 0) in vec2 aCorner;
     uniform vec2 uSize;
-    uniform vec4 uRect;  // centre x, feet y, width, height
-    uniform vec3 uCell;  // cell, cells, direction
-    uniform float uLift; // how far off the ground it is
+    uniform vec4 uBody;  // x, feet y, scale, direction
+    uniform vec4 uPart;  // cell, part scale, angle, cells in the sheet
+    uniform vec4 uPin;   // the joint: in the cell, and on the animal
     out vec2 vUv;
     void main() {
       vec2 uv = aCorner * 0.5 + 0.5;
-      float u = uCell.z > 0.0 ? uv.x : 1.0 - uv.x;
-      vUv = vec2((uCell.x + u) / uCell.y, 1.0 - uv.y);
-      vec2 p = vec2(uRect.x + aCorner.x * uRect.z * 0.5, uRect.y - uLift - uv.y * uRect.w);
-      float order = (uRect.y + 10.0) / uSize.y;
+      vec2 v = (vec2(uv.x, 1.0 - uv.y) * 160.0 - uPin.xy) * uPart.y;
+      float c = cos(uPart.z), s = sin(uPart.z);
+      vec2 local = uPin.zw + vec2(c * v.x - s * v.y, s * v.x + c * v.y);
+      vec2 p = uBody.xy + vec2(local.x * uBody.w, local.y) * uBody.z;
+      vUv = vec2((uPart.x + uv.x) / uPart.w, 1.0 - uv.y);
+      float order = (uBody.y + 8.0) / (uSize.y * 1.3);
       gl_Position = vec4(p.x / uSize.x * 2.0 - 1.0, 1.0 - p.y / uSize.y * 2.0, 0.9 - order * 0.9, 1.0);
     }`
 
   const MOB_FS = /* glsl */ `#version 300 es
     precision highp float;
     uniform sampler2D uSheet;
-    uniform float uAlpha;
+    uniform vec2 uLook;  // alpha, brightness
     in vec2 vUv;
     out vec4 outColor;
     void main() {
       vec4 c = texture(uSheet, vUv);
-      float a = c.a * uAlpha;
+      float a = c.a * uLook.x;
       if (a < 0.02) discard;
-      outColor = vec4(c.rgb * a, a);
+      outColor = vec4(c.rgb * uLook.y * a, a);
     }`
 
-  // Fireflies at night, butterflies by day: small things in the air over
-  // the field, drawn last so they stay crisp
+  // Fireflies at night, butterflies by day, drawn last so they stay crisp
   const MOTE_VS = /* glsl */ `#version 300 es
     precision highp float;
     layout(location = 0) in vec4 aMote;  // x, y, size, alpha
@@ -298,7 +277,7 @@
       if (uNight > 0.5) {
         // A firefly: a bright core in a soft halo, added to what is there
         float d = dot(p, p);
-        float light = exp(-d * 26.0) + exp(-d * 4.0) * 0.4;
+        float light = exp(-d * 30.0) + exp(-d * 5.0) * 0.3;
         outColor = vec4(vec3(0.86, 1.0, 0.42) * light * vAlpha, 0.0);
       } else {
         // A butterfly: two pairs of wings that fold as they beat
@@ -366,7 +345,7 @@
       vec4 c = texture(uPaint, uv);
       vec2 p = vec2(uv.x, 1.0 - uv.y) * uSize;
       float furrows = noise(vec2(p.x * 0.85, p.y * 0.13)) * 0.5 + noise(vec2(p.x * 0.3, p.y * 0.07)) * 0.5;
-      return dot(c.rgb, vec3(0.9, 1.4, 0.7)) + c.a * (0.6 + furrows * 0.55);
+      return dot(c.rgb, vec3(0.9, 1.4, 0.7)) + c.a * (0.6 + furrows * 0.5);
     }
     void main() {
       vec4 c = texture(uPaint, vUv);
@@ -378,6 +357,43 @@
       outColor = vec4(lit, c.a);
     }`
 
+  // How an animal is put together from the three parts of its sheet row.
+  // Lengths are in the part pictures' own pixels; `pin` is the joint in
+  // the picture, `at` is where that joint sits on the animal (feet at 0).
+  const kinds = [
+    {
+      // Sheep
+      cells: 0,
+      height: 0.36,
+      body: { pin: [80, 80], at: [0, -70], scale: 1 },
+      head: { pin: [60, 72], at: [56, -86], scale: 0.8 },
+      legs: { pin: [80, 22], scale: 0.5, y: -62, x: [-40, -24, 24, 40] }
+    },
+    {
+      // Cow
+      cells: 3,
+      height: 0.45,
+      body: { pin: [80, 80], at: [0, -74], scale: 1 },
+      head: { pin: [56, 66], at: [66, -98], scale: 0.85 },
+      legs: { pin: [80, 22], scale: 0.56, y: -70, x: [-54, -36, 36, 54] }
+    }
+  ]
+
+  interface Animal {
+    kind: number
+    x: number
+    y: number // where its feet stand
+    size: number // height on screen
+    direction: 1 | -1
+    born: number
+    life: number
+    act: 'walk' | 'graze' | 'look' | 'bolt'
+    until: number // when it picks the next thing to do
+    speed: number
+    stride: number // where the legs are in their swing
+    head: number // how far the head is lowered
+  }
+
   const canvas = document.querySelector<HTMLCanvasElement>('canvas.meadow')
   const gl = canvas?.getContext('webgl2', { antialias: false, depth: false })
 
@@ -387,11 +403,12 @@
     const theme = () => (root.classList.contains('dark') ? 'dark' : 'light')
     let width = 0
     let height = 0
+    let unit = 1 // the field's scale: 1 when the canvas is 195px tall
     let count = 0
     let visible = false
     let frame = 0
     let last = 0
-    const pointer = { x: -1e4, y: -1e4, fromX: -1e4, fromY: -1e4, targetX: -1e4, targetY: -1e4, comb: 0 }
+    const pointer = { x: -1e4, y: -1e4, fromX: -1e4, fromY: -1e4, targetX: -1e4, targetY: -1e4 }
 
     const program = (vertex: string, fragment: string) => {
       const made = gl.createProgram()!
@@ -419,12 +436,11 @@
     const ground = program(QUAD_VS, GROUND_FS)
     const blades = program(BLADE_VS, BLADE_FS)
     const mobs = program(MOB_VS, MOB_FS)
-    const trailer = program(QUAD_VS, TRAIL_FS)
     const air = program(MOTE_VS, MOTE_FS)
     const dab = program(QUAD_VS, DAB_FS)
     const relief = program(QUAD_VS, RELIEF_FS)
 
-    // A square for the full-picture passes and the animals
+    // A square for the full-picture passes and the animals' parts
     const quad = gl.createVertexArray()
     gl.bindVertexArray(quad)
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
@@ -432,12 +448,12 @@
     gl.enableVertexAttribArray(0)
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
 
-    // One touch: a ribbon of five steps, drawn once per root
-    const SEGMENTS = 5
+    // One blade: a ribbon of eight steps, drawn once per root
+    const SEGMENTS = 8
     const ribbon: number[] = []
     for (let k = 0; k <= SEGMENTS; k++) ribbon.push(-1, k / SEGMENTS, 1, k / SEGMENTS)
-    const field = gl.createVertexArray()
-    gl.bindVertexArray(field)
+    const meadow = gl.createVertexArray()
+    gl.bindVertexArray(meadow)
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(ribbon), gl.STATIC_DRAW)
     gl.enableVertexAttribArray(0)
@@ -483,19 +499,16 @@
     })
     const scene = target(true)
     const dabbed = target(false)
-    // The pointer's trail, kept small and swapped between two pictures
-    let trail = [target(false), target(false)]
-    const trailSize = { width: 1, height: 1 }
+    const smooth = (wrap = gl.CLAMP_TO_EDGE) => {
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap)
+    }
     const size = (t: ReturnType<typeof target>, w: number, h: number) => {
       gl.bindTexture(gl.TEXTURE_2D, t.texture)
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
-      for (const [key, value] of [
-        [gl.TEXTURE_MIN_FILTER, gl.LINEAR],
-        [gl.TEXTURE_MAG_FILTER, gl.LINEAR],
-        [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE],
-        [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]
-      ])
-        gl.texParameteri(gl.TEXTURE_2D, key, value)
+      smooth()
       gl.bindFramebuffer(gl.FRAMEBUFFER, t.buffer)
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t.texture, 0)
       if (t.store) {
@@ -505,8 +518,83 @@
       }
     }
 
-    // The animals: two cells of one sprite sheet per theme, facing right
-    const cell = { width: 320, height: 220, count: 2 }
+    // The spring field: a coarse grid over the meadow. Each cell remembers
+    // which way its grass leans and how fast that is changing, how hard it
+    // is pressed, how long it is held down, and how much light is in it.
+    const field = {
+      columns: 1,
+      rows: 1,
+      lean: new Float32Array(1),
+      speed: new Float32Array(1),
+      press: new Float32Array(1),
+      hold: new Float32Array(1),
+      glow: new Float32Array(1),
+      bytes: new Uint8Array(4),
+      texture: gl.createTexture()
+    }
+    const STIFF = 34
+    const DAMP = 6
+    const SPREAD = 16
+
+    const comb = (dt: number, moved: number, speed: number) => {
+      const { columns, rows, lean, press, hold, glow, bytes } = field
+      const quick = field.speed
+      const cellW = width / columns
+      const cellH = height / rows
+      // The pointer's stroke this frame, and which way it went
+      const ax = pointer.fromX
+      const ay = pointer.fromY
+      const bx = pointer.x - ax
+      const by = pointer.y - ay
+      const length = bx * bx + by * by
+      const pace = dt > 0 ? speed / dt : 0 // px per second
+      const active = !still && pace > 20 && pace < 8000
+      const way = Math.max(-1, Math.min(1, moved / dt / 500 || 0))
+      const reach = 44 * unit
+      for (let j = 0; j < rows; j++) {
+        for (let i = 0; i < columns; i++) {
+          const k = j * columns + i
+          let touch = 0
+          if (active) {
+            const px = (i + 0.5) * cellW - ax
+            const py = (j + 0.5) * cellH - ay
+            const along = length > 1e-4 ? Math.max(0, Math.min(1, (px * bx + py * by) / length)) : 0
+            const dx = px - bx * along
+            const dy = (py - by * along) * 1.2
+            touch = Math.exp(-(dx * dx + dy * dy) / (reach * reach)) * Math.min(1, pace / 300)
+          }
+          const here = lean[k]
+          const around =
+            (lean[i > 0 ? k - 1 : k] +
+              lean[i < columns - 1 ? k + 1 : k] +
+              lean[j > 0 ? k - columns : k] +
+              lean[j < rows - 1 ? k + columns : k]) /
+            4
+          // Held grass barely pulls back; released, it swings up and over
+          const stiff = hold[k] > 0 ? STIFF * 0.1 : STIFF
+          let pull = -stiff * here - DAMP * quick[k] + SPREAD * (around - here)
+          if (touch > 0.02) {
+            pull += (way * 1.35 - here) * touch * 90
+            press[k] = Math.max(press[k], touch)
+            glow[k] = Math.max(glow[k], touch)
+            if (touch > 0.35) hold[k] = 0.9
+          }
+          quick[k] += pull * dt
+          lean[k] = Math.max(-1.55, Math.min(1.55, here + quick[k] * dt))
+          hold[k] = Math.max(0, hold[k] - dt)
+          press[k] *= Math.exp(-dt * (hold[k] > 0 ? 0.15 : 1.1))
+          glow[k] *= Math.exp(-dt * 0.55)
+          bytes[k * 4] = Math.round((lean[k] / 1.55) * 127 + 128)
+          bytes[k * 4 + 1] = Math.round(press[k] * 255)
+          bytes[k * 4 + 2] = Math.round(Math.min(1, glow[k]) * 255)
+          bytes[k * 4 + 3] = 255
+        }
+      }
+      gl.bindTexture(gl.TEXTURE_2D, field.texture)
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, columns, rows, gl.RGBA, gl.UNSIGNED_BYTE, bytes)
+    }
+
+    // The animals' parts: one sheet per theme
     const sheets = Object.fromEntries(
       (['light', 'dark'] as const).map(name => {
         const sheet = { texture: gl.createTexture(), ready: false }
@@ -514,9 +602,7 @@
         image.onload = () => {
           gl.bindTexture(gl.TEXTURE_2D, sheet.texture)
           gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image)
-          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
-          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+          smooth()
           sheet.ready = true
         }
         if (!still) image.src = `/paint/animals-${name}.webp`
@@ -524,7 +610,7 @@
       })
     )
     let animals: Animal[] = []
-    let nextAnimal = performance.now() / 1000 + 3
+    let nextAnimal = performance.now() / 1000 + 4
 
     // Seeded, so the field looks the same on every visit
     let seed = 7
@@ -536,44 +622,26 @@
     }
 
     const top = (x: number) =>
-      height * (0.36 + 0.035 * Math.sin(x * 0.011) + 0.02 * Math.sin(x * 0.037 + 2))
+      height * (0.46 + 0.024 * Math.sin(x * 0.011) + 0.014 * Math.sin(x * 0.037 + 2))
 
     const plant = () => {
       seed = 7
       const data: number[] = []
-
-      // Rows of touches from the far edge to the near one, growing toward
-      // the viewer
-      const rows = Math.max(8, Math.round(height / 7))
+      // Rows from the far edge to the near one. Far rows are fine and
+      // close-set; near ones are tall and further apart.
+      const rows = Math.max(12, Math.round(height / (5.6 * unit)))
       for (let row = 0; row < rows; row++) {
         const depth = row / (rows - 1)
-        const gap = 4.6 * (0.7 + depth * 0.8)
-        for (let x = -gap + random() * gap; x < width + gap; x += gap * (0.7 + random() * 0.6))
-          data.push(x, depth, random(), random(), 0, random(), 15 + random() * 15, 8 + random() * 6)
+        const gap = (2.6 + depth * 5.4) * unit
+        for (let x = -gap * 4 + random() * gap; x < width + gap * 4; x += gap * (0.6 + random() * 0.8)) {
+          const flower = random() < 0.009 && depth > 0.12 ? 1 : 0
+          data.push(x, depth, random(), random(), flower, random(), random(), random())
+        }
       }
-
-      // Flowers: soft upright smears, a few to a clump
-      for (let x = random() * 40; x < width; x += 36 + random() * 80) {
-        const depth = 0.2 + random() * 0.8
-        const colour = random()
-        const n = 1 + Math.floor(random() * 3.4)
-        for (let k = 0; k < n; k++)
-          data.push(
-            x + (random() - 0.5) * 28 * (0.6 + depth * 0.8),
-            depth,
-            random(),
-            random(),
-            1,
-            random() < 0.75 ? colour : random(),
-            13 + random() * 13,
-            5 + random() * 3.5
-          )
-      }
-
-      release()
       count = data.length / 8
       gl.bindBuffer(gl.ARRAY_BUFFER, roots)
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW)
+      release()
     }
 
     // The ones that are always about: a handful of fireflies, fewer butterflies
@@ -581,11 +649,11 @@
       const night = theme() === 'dark'
       motes = []
       if (still) return
-      const n = Math.round((width / 1700) * (night ? 10 : 3)) + 1
+      const n = Math.round((width / 1700) * (night ? 8 : 3)) + 1
       for (let i = 0; i < n; i++)
         motes.push({
           x: Math.random() * width,
-          y: height * (0.15 + Math.random() * 0.5),
+          y: height * (0.3 + Math.random() * 0.35),
           vx: 0,
           vy: 0,
           seed: Math.random(),
@@ -595,13 +663,12 @@
     }
 
     // They wander, keep to the air over the grass, shy away from the
-    // pointer, and new ones rise where it moves through the field
+    // pointer, and a few more rise where it moves through the field
     const flutter = (t: number, dt: number, speed: number) => {
       const night = theme() === 'dark'
-      const inField = pointer.y > -10 && pointer.y < height
+      const inField = pointer.y > 0 && pointer.y < height
       if (inField && speed < 400) travelled += speed
-      const limit = night ? 40 : 12
-      if (!still && travelled > (night ? 45 : 110) && motes.length < limit) {
+      if (!still && travelled > (night ? 90 : 220) && motes.length < (night ? 26 : 9)) {
         travelled = 0
         motes.push({
           x: pointer.x + (Math.random() - 0.5) * 20,
@@ -620,9 +687,7 @@
         const pace = night ? 12 : 30
         let ax = (Math.cos(t * (night ? 0.5 : 0.9) + k) + (night ? 0 : mote.seed - 0.5)) * pace - mote.vx
         let ay = Math.sin(t * (night ? 0.8 : 2.3) + k * 1.7) * pace * 0.6 - mote.vy
-        // Keep to the air over the grass
-        const home = height * (0.2 + mote.seed * 0.45)
-        ay += (home - mote.y) * 0.8
+        ay += (height * (0.3 + mote.seed * 0.35) - mote.y) * 0.8
         const dx = mote.x - pointer.x
         const dy = mote.y - pointer.y
         const near = Math.hypot(dx, dy) || 1
@@ -637,90 +702,89 @@
         if (mote.life === Infinity) mote.x = ((mote.x % width) + width) % width
         const age = t - mote.born
         const fade = Math.min(1, age / 0.6, (mote.life - age) / 1.2)
-        const blink = night ? 0.3 + 0.7 * Math.max(0, Math.sin(t * 1.5 + k)) ** 2 : 1
+        const blink = night ? 0.25 + 0.75 * Math.max(0, Math.sin(t * 1.5 + k)) ** 2 : 1
         data.set(
-          [mote.x, mote.y, night ? 22 : 15 + mote.seed * 6, fade * blink, mote.seed, Math.abs(Math.sin(t * 13 + k))],
+          [mote.x, mote.y, night ? 20 : 15 + mote.seed * 6, fade * blink, mote.seed, Math.abs(Math.sin(t * 13 + k))],
           i * 6
         )
       })
       return data
     }
 
-    // Now and then one wanders in, ambles a little way with pauses to
-    // graze, and fades out again
+    // An animal walks a little, stops to graze or to look around, and walks
+    // on. Its legs swing only as far as it actually moves. If the pointer
+    // comes close it lifts its head and trots away.
     const herd = (t: number, dt: number) => {
       animals = animals.filter(animal => t - animal.born < animal.life)
       for (const animal of animals) {
-        // The pointer coming close startles it: it turns away and bolts
-        const reach = animal.size * 0.85
+        const scale = animal.size / 150
         const dx = animal.x - pointer.targetX
         const dy = animal.y - animal.size * 0.5 - pointer.targetY
-        if (!still && Math.hypot(dx, dy) < reach && t - animal.startled > 0.6) {
-          animal.startled = t
+        if (!still && animal.act !== 'bolt' && Math.hypot(dx, dy) < animal.size * 0.8) {
+          animal.act = 'bolt'
+          animal.until = t + 1.8
           animal.direction = dx >= 0 ? 1 : -1
-          animal.life = Math.max(animal.life, t - animal.born + 5)
+          animal.life = Math.max(animal.life, t - animal.born + 6)
         }
-        const fright = Math.max(0, 1 - (t - animal.startled) / 1.8)
-        const stride = Math.max(0, Math.sin((t - animal.born) * 0.45 + animal.phase))
-        animal.x += animal.direction * (animal.pace * stride + 150 * fright * fright) * dt
+        if (t > animal.until) {
+          const roll = Math.random()
+          if (animal.act === 'walk' || animal.act === 'bolt') {
+            animal.act = roll < 0.7 ? 'graze' : 'look'
+            animal.until = t + (animal.act === 'graze' ? 3 + Math.random() * 4 : 1 + Math.random() * 1.5)
+          } else {
+            animal.act = roll < 0.75 ? 'walk' : 'graze'
+            animal.until = t + 2.5 + Math.random() * 3.5
+            if (animal.act === 'walk' && Math.random() < 0.3) animal.direction *= -1
+          }
+        }
+        const wanted = animal.act === 'walk' ? 17 * scale : animal.act === 'bolt' ? 80 * scale : 0
+        animal.speed += (wanted - animal.speed) * (1 - Math.exp(-dt * (animal.act === 'bolt' ? 6 : 2.5)))
+        animal.x += animal.direction * animal.speed * dt
+        // One full swing of the legs for every stride's length of ground
+        animal.stride += (animal.speed * dt) / (11 * scale)
+        const lowered = animal.act === 'graze' ? 0.85 : animal.act === 'bolt' ? -0.2 : animal.act === 'look' ? -0.12 : 0.1
+        animal.head += (lowered - animal.head) * (1 - Math.exp(-dt * 3))
       }
       if (still || t < nextAnimal || animals.length >= 2) return
-      nextAnimal = t + 9 + Math.random() * 16
-      const depth = 0.12 + Math.random() * 0.42
-      const x = width * (0.06 + Math.random() * 0.88)
+      nextAnimal = t + 9 + Math.random() * 14
+      const depth = 0.06 + Math.random() * 0.2
+      const x = width * (0.08 + Math.random() * 0.84)
       const kind = Math.random() < 0.6 ? 0 : 1
+      const y = top(x) + (height - top(x)) * depth
       animals.push({
         kind,
         x,
-        y: top(x) + (height - top(x)) * depth,
-        size: height * (kind ? 0.62 : 0.5) * (0.8 + depth * 0.5),
+        y,
+        size: height * kinds[kind].height * (0.9 + depth * 0.6),
         direction: Math.random() < 0.5 ? 1 : -1,
         born: t,
-        life: 16 + Math.random() * 12,
-        pace: 7 + Math.random() * 6,
-        phase: Math.random() * 6,
-        startled: -1e4
+        life: 18 + Math.random() * 12,
+        act: 'walk',
+        until: t + 2 + Math.random() * 3,
+        speed: 0,
+        stride: Math.random() * 6,
+        head: 0.1
       })
     }
 
     const paint = (now: number) => {
       const t = now / 1000
-      const dt = Math.min(0.1, last ? t - last : 0)
+      const dt = Math.min(0.05, last ? t - last : 0)
       last = t
       const palette = palettes[theme()]
+      const night = theme() === 'dark' ? 1 : 0
       herd(t, dt)
       const fade = (animal: Animal) =>
         Math.max(0, Math.min(1, (t - animal.born) / 2.5, (animal.life - (t - animal.born)) / 2.5))
 
-      // The trail: fade what is there, then comb along the pointer's path
+      // The pointer, followed with a little lag, and the spring field
       pointer.fromX = pointer.x
       pointer.fromY = pointer.y
-      pointer.x += (pointer.targetX - pointer.x) * 0.35
-      pointer.y += (pointer.targetY - pointer.y) * 0.35
+      pointer.x += (pointer.targetX - pointer.x) * 0.4
+      pointer.y += (pointer.targetY - pointer.y) * 0.4
       const moved = pointer.x - pointer.fromX
       const speed = Math.hypot(moved, pointer.y - pointer.fromY)
-      const jumped = speed > 400
-      pointer.comb += (Math.max(-1, Math.min(1, moved / 9)) - pointer.comb) * 0.3
-      gl.disable(gl.DEPTH_TEST)
-      gl.disable(gl.BLEND)
-      gl.bindFramebuffer(gl.FRAMEBUFFER, trail[1].buffer)
-      gl.viewport(0, 0, trailSize.width, trailSize.height)
-      gl.useProgram(trailer.made)
-      gl.activeTexture(gl.TEXTURE0)
-      gl.bindTexture(gl.TEXTURE_2D, trail[0].texture)
-      gl.uniform1i(trailer.uniforms.uTrail, 0)
-      gl.uniform2f(trailer.uniforms.uSize, width, height)
-      gl.uniform4f(trailer.uniforms.uStroke, pointer.fromX, pointer.fromY, pointer.x, pointer.y)
-      const live = jumped || still ? 0 : 1
-      gl.uniform3f(
-        trailer.uniforms.uComb,
-        pointer.comb,
-        live * Math.min(1, speed / 5) * 0.7,
-        live * Math.min(1, speed / 3)
-      )
-      gl.bindVertexArray(quad)
-      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
-      trail = [trail[1], trail[0]]
+      if (dt > 0) comb(dt, moved, speed)
 
       // 1. The field
       gl.bindFramebuffer(gl.FRAMEBUFFER, scene.buffer)
@@ -733,12 +797,8 @@
       gl.disable(gl.DEPTH_TEST)
       gl.useProgram(ground.made)
       gl.uniform2f(ground.uniforms.uSize, width, height)
-      gl.uniform3fv(ground.uniforms.uGroundFar, palette.groundFar.map(v => v / 255))
-      gl.uniform3fv(ground.uniforms.uGroundNear, palette.groundNear.map(v => v / 255))
-      gl.uniform3fv(ground.uniforms.uGlow, palette.glow)
-      gl.activeTexture(gl.TEXTURE0)
-      gl.bindTexture(gl.TEXTURE_2D, trail[0].texture)
-      gl.uniform1i(ground.uniforms.uTrail, 0)
+      gl.uniform3fv(ground.uniforms.uSoil, palette.soil)
+      gl.uniform3fv(ground.uniforms.uRoot, palette.root)
       gl.bindVertexArray(quad)
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
 
@@ -748,24 +808,31 @@
       gl.uniform2f(blades.uniforms.uSize, width, height)
       gl.uniform1f(blades.uniforms.uTime, t)
       gl.uniform1f(blades.uniforms.uMotion, still ? 0 : 1)
+      gl.uniform1f(blades.uniforms.uNight, night)
+      gl.uniform1f(blades.uniforms.uUnit, unit)
       gl.activeTexture(gl.TEXTURE0)
-      gl.bindTexture(gl.TEXTURE_2D, trail[0].texture)
-      gl.uniform1i(blades.uniforms.uTrail, 0)
+      gl.bindTexture(gl.TEXTURE_2D, field.texture)
+      gl.uniform1i(blades.uniforms.uField, 0)
       const pushes = new Float32Array(16)
       animals
         .slice(0, 4)
-        .forEach((animal, i) => pushes.set([animal.x, animal.y, animal.size * 0.9, fade(animal)], i * 4))
+        .forEach((animal, i) => pushes.set([animal.x, animal.y, animal.size * 0.75, fade(animal)], i * 4))
       gl.uniform4fv(blades.uniforms.uMobs, pushes)
-      gl.uniform3fv(blades.uniforms.uFar, palette.far)
-      gl.uniform3fv(blades.uniforms.uNear, palette.near)
+      gl.uniform3fv(blades.uniforms.uRootTint, palette.root)
+      gl.uniform3fv(blades.uniforms.uDeep, palette.deep)
+      gl.uniform3fv(blades.uniforms.uFresh, palette.fresh)
+      gl.uniform3fv(blades.uniforms.uDry, palette.dry)
+      gl.uniform3fv(blades.uniforms.uPatch, palette.patch)
+      gl.uniform3fv(blades.uniforms.uTip, palette.tip)
+      gl.uniform3fv(blades.uniforms.uPressed, palette.pressed)
       gl.uniform3fv(blades.uniforms.uGlow, palette.glow)
-      gl.uniform3fv(blades.uniforms.uAccents, palette.accents.flat())
-      gl.uniform3fv(blades.uniforms.uFlowers, palette.flowers.flat())
-      gl.bindVertexArray(field)
+      gl.uniform3fv(blades.uniforms.uBlooms, palette.blooms.flat())
+      gl.bindVertexArray(meadow)
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, (SEGMENTS + 1) * 2, count)
 
-      // The animals stand in the grass: touches in front of their feet
-      // were drawn nearer and cover them
+      // The animals stand in the grass: blades in front of their feet were
+      // drawn nearer and cover them. Far legs first, then the body, the
+      // near legs and the head.
       const sheet = sheets[theme()]
       if (sheet.ready && animals.length) {
         gl.enable(gl.BLEND)
@@ -778,23 +845,36 @@
         gl.uniform1i(mobs.uniforms.uSheet, 0)
         gl.bindVertexArray(quad)
         for (const animal of animals) {
-          const age = t - animal.born
-          const stride = Math.max(0, Math.sin(age * 0.45 + animal.phase))
-          // It walks with a small bob, and hops while it is frightened
-          const fright = Math.max(0, 1 - (t - animal.startled) / 1.8)
-          const hop = Math.abs(Math.sin((t - animal.startled) * 11)) * fright * animal.size * 0.22
-          const bob = Math.sin(age * 5 + animal.phase) * stride * 0.8 - hop
-          gl.uniform4f(
-            mobs.uniforms.uRect,
-            animal.x,
-            animal.y,
-            (animal.size * cell.width) / cell.height,
-            animal.size
-          )
-          gl.uniform3f(mobs.uniforms.uCell, animal.kind, cell.count, animal.direction)
-          gl.uniform1f(mobs.uniforms.uLift, -bob)
-          gl.uniform1f(mobs.uniforms.uAlpha, fade(animal))
-          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+          const kind = kinds[animal.kind]
+          const scale = animal.size / 150
+          const moving = Math.min(1, animal.speed / (17 * scale))
+          const swing = Math.sin(animal.stride) * 0.42 * moving
+          const bob = Math.abs(Math.cos(animal.stride)) * 1.6 * moving
+          const alpha = fade(animal)
+          gl.uniform4f(mobs.uniforms.uBody, animal.x, animal.y - bob * scale, scale, animal.direction)
+          const part = (
+            cell: number,
+            pin: number[],
+            at: number[],
+            partScale: number,
+            angle: number,
+            light: number
+          ) => {
+            gl.uniform4f(mobs.uniforms.uPart, kind.cells + cell, partScale, angle, 6)
+            gl.uniform4f(mobs.uniforms.uPin, pin[0], pin[1], at[0], at[1])
+            gl.uniform2f(mobs.uniforms.uLook, alpha, light)
+            gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+          }
+          const { legs, body, head } = kind
+          // Diagonal pairs of legs move together, as in a walk or trot
+          part(2, legs.pin, [legs.x[0], legs.y + bob], legs.scale, -swing, 0.72)
+          part(2, legs.pin, [legs.x[2], legs.y + bob], legs.scale, swing, 0.72)
+          part(0, body.pin, body.at, body.scale, 0, 1)
+          part(2, legs.pin, [legs.x[1], legs.y + bob], legs.scale, swing, 1)
+          part(2, legs.pin, [legs.x[3], legs.y + bob], legs.scale, -swing, 1)
+          const nod =
+            animal.act === 'graze' ? Math.sin(t * 5 + animal.born) * 0.05 : Math.sin(animal.stride) * 0.04 * moving
+          part(1, head.pin, head.at, head.scale, animal.head + nod, 1)
         }
         gl.depthMask(true)
         gl.disable(gl.BLEND)
@@ -809,7 +889,7 @@
       gl.useProgram(dab.made)
       gl.bindTexture(gl.TEXTURE_2D, scene.texture)
       gl.uniform1i(dab.uniforms.uScene, 0)
-      gl.uniform2f(dab.uniforms.uStep, (reach * 0.9) / canvas.width, (reach * 0.9) / canvas.height)
+      gl.uniform2f(dab.uniforms.uStep, (reach * 0.8) / canvas.width, (reach * 0.8) / canvas.height)
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
 
       // 3. Lit as thick paint, onto the page
@@ -832,7 +912,7 @@
         gl.useProgram(air.made)
         gl.uniform2f(air.uniforms.uSize, width, height)
         gl.uniform1f(air.uniforms.uRatio, reach)
-        gl.uniform1f(air.uniforms.uNight, theme() === 'dark' ? 1 : 0)
+        gl.uniform1f(air.uniforms.uNight, night)
         gl.bindVertexArray(flock)
         gl.bindBuffer(gl.ARRAY_BUFFER, points)
         gl.bufferData(gl.ARRAY_BUFFER, flying, gl.DYNAMIC_DRAW)
@@ -846,17 +926,26 @@
       const ratio = Math.min(devicePixelRatio || 1, 2)
       width = box.width
       height = box.height
+      unit = height / 195
       canvas.width = Math.max(1, Math.round(width * ratio))
       canvas.height = Math.max(1, Math.round(height * ratio))
       size(scene, canvas.width, canvas.height)
       size(dabbed, canvas.width, canvas.height)
-      trailSize.width = Math.max(1, Math.ceil(width / 5))
-      trailSize.height = Math.max(1, Math.ceil(height / 5))
-      for (const t of trail) {
-        size(t, trailSize.width, trailSize.height)
-        gl.clearColor(0.5, 0, 0, 1)
-        gl.clear(gl.COLOR_BUFFER_BIT)
-      }
+
+      field.columns = Math.max(2, Math.ceil(width / (13 * unit)))
+      field.rows = 9
+      const cells = field.columns * field.rows
+      field.lean = new Float32Array(cells)
+      field.speed = new Float32Array(cells)
+      field.press = new Float32Array(cells)
+      field.hold = new Float32Array(cells)
+      field.glow = new Float32Array(cells)
+      field.bytes = new Uint8Array(cells * 4)
+      for (let k = 0; k < cells; k++) field.bytes.set([128, 0, 0, 255], k * 4)
+      gl.bindTexture(gl.TEXTURE_2D, field.texture)
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, field.columns, field.rows, 0, gl.RGBA, gl.UNSIGNED_BYTE, field.bytes)
+      smooth()
+
       animals = []
       plant()
       paint(performance.now())
