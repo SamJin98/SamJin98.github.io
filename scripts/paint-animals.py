@@ -5,7 +5,8 @@ public/paint/animals-{light,dark}.webp.
 Each animal is first blocked in as flat shapes, then painted over with short
 thick brush strokes that take their colour from the shape under them, and
 lit from the upper left like the rest of the page. One row of cells: body,
-head and leg for the sheep, then the same for the cow.
+head and leg for the sheep, then the same for the cow, the duck (rain),
+the reindeer (snow) and the horse (wind).
 
 Drawn from a fixed seed. Needs numpy and Pillow.
 
@@ -74,6 +75,73 @@ def cow_leg(d):
     d.rounded_rectangle([70, 136, 90, 150], radius=4, fill="#3a2a20")
 
 
+def duck_body(d):
+    white, shade = "#f1ecdf", "#cfc8b8"
+    d.polygon([(8, 50), (40, 62), (34, 92)], fill=white)
+    d.ellipse([20, 52, 140, 120], fill=white)
+    d.ellipse([30, 90, 132, 122], fill=shade)
+    d.ellipse([36, 60, 112, 100], fill="#ddd6c6")
+
+
+def duck_head(d):
+    white, bill = "#f1ecdf", "#e39a2e"
+    d.rounded_rectangle([54, 66, 84, 132], radius=14, fill=white)
+    d.polygon([(96, 56), (132, 66), (96, 78)], fill=bill)
+    d.ellipse([52, 36, 104, 88], fill=white)
+    d.ellipse([84, 54, 92, 62], fill="#2c2620")
+
+
+def duck_leg(d):
+    bill = "#e39a2e"
+    d.rounded_rectangle([73, 18, 87, 126], radius=6, fill=bill)
+    d.polygon([(73, 120), (116, 134), (73, 138)], fill=bill)
+
+
+def reindeer_body(d):
+    coat, shade, cream = "#8c6a4c", "#6f523a", "#e6dcc6"
+    d.rounded_rectangle([14, 44, 146, 110], radius=30, fill=coat)
+    d.ellipse([24, 84, 138, 114], fill=shade)
+    d.ellipse([6, 46, 36, 86], fill=cream)
+    d.ellipse([116, 52, 150, 108], fill=cream)
+
+
+def reindeer_head(d):
+    coat, cream, horn = "#8c6a4c", "#e6dcc6", "#dccba6"
+    for a, b in (((70, 64), (60, 18)), ((64, 40), (44, 28)), ((61, 24), (78, 10)),
+                 ((86, 62), (94, 22)), ((91, 40), (110, 30))):
+        d.line([a, b], fill=horn, width=6)
+    d.ellipse([36, 56, 60, 72], fill=coat)
+    d.rounded_rectangle([50, 58, 112, 104], radius=20, fill=coat)
+    d.ellipse([90, 74, 130, 108], fill=cream)
+    d.ellipse([118, 82, 132, 96], fill="#3a2a20")
+
+
+def reindeer_leg(d):
+    d.rounded_rectangle([71, 18, 89, 140], radius=8, fill="#7a5c42")
+    d.rounded_rectangle([71, 134, 89, 150], radius=4, fill="#2f241c")
+
+
+def horse_body(d):
+    coat, shade, dark = "#9c5c34", "#7c4526", "#33221a"
+    d.polygon([(22, 48), (4, 58), (2, 118), (14, 100), (24, 66)], fill=dark)
+    d.rounded_rectangle([12, 44, 148, 108], radius=30, fill=coat)
+    d.ellipse([22, 84, 140, 112], fill=shade)
+
+
+def horse_head(d):
+    coat, dark = "#9c5c34", "#33221a"
+    d.polygon([(34, 132), (62, 46), (78, 40), (50, 132)], fill=dark)
+    d.polygon([(42, 134), (70, 44), (98, 60), (82, 134)], fill=coat)
+    d.polygon([(72, 48), (76, 24), (86, 48)], fill=coat)
+    d.polygon([(68, 44), (104, 46), (134, 86), (124, 100), (98, 90), (78, 78)], fill=coat)
+    d.ellipse([116, 82, 136, 102], fill="#5a3824")
+
+
+def horse_leg(d):
+    d.rounded_rectangle([71, 18, 89, 140], radius=8, fill="#8a5030")
+    d.rounded_rectangle([71, 112, 89, 150], radius=5, fill="#33221a")
+
+
 def paint(rng, block):
     """Lay strokes over the blocked-in shapes; returns colour, alpha."""
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
@@ -112,7 +180,13 @@ def main():
     rng = np.random.default_rng(SEED)
     cells = [
         paint(rng, block)
-        for block in (sheep_body, sheep_head, sheep_leg, cow_body, cow_head, cow_leg)
+        for block in (
+            sheep_body, sheep_head, sheep_leg,
+            cow_body, cow_head, cow_leg,
+            duck_body, duck_head, duck_leg,
+            reindeer_body, reindeer_head, reindeer_leg,
+            horse_body, horse_head, horse_leg,
+        )
     ]
     rgb = np.concatenate([c for c, _ in cells], axis=1)
     a = np.concatenate([a for _, a in cells], axis=1)

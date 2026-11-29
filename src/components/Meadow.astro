@@ -7,7 +7,8 @@
 //    down the way it moves; a small spring simulation holds it there for a
 //    moment and lets it swing back, taking its neighbours with it. Pressed
 //    grass shows its dark underside by day and a faint glow on some tips at
-//    night. Now and then a sheep or a cow walks through, grazes, and leaves.
+//    night. Now and then a sheep or a cow walks through, grazes, and leaves;
+//    ducks come out in the rain, reindeer in the snow, horses in the wind.
 //    The weather changes too: rain bends and darkens the grass and splashes
 //    on it, snow settles on the tips, a strong wind carries petals across.
 // 2. The picture is worked over like thick oil paint: colours are pulled
@@ -422,8 +423,33 @@
       body: { pin: [80, 80], at: [0, -74], scale: 1 },
       head: { pin: [56, 66], at: [66, -98], scale: 0.85 },
       legs: { pin: [80, 22], scale: 0.56, y: -70, x: [-54, -36, 36, 54] }
+    },
+    {
+      // Duck, out in the rain
+      cells: 6,
+      height: 0.27,
+      body: { pin: [80, 86], at: [0, -62], scale: 1 },
+      head: { pin: [68, 124], at: [40, -74], scale: 0.8 },
+      legs: { pin: [80, 22], scale: 0.34, y: -38, x: [-6, 10] }
+    },
+    {
+      // Reindeer, in the snow
+      cells: 9,
+      height: 0.39,
+      body: { pin: [80, 80], at: [0, -86], scale: 1 },
+      head: { pin: [58, 86], at: [64, -112], scale: 0.85 },
+      legs: { pin: [80, 22], scale: 0.64, y: -80, x: [-52, -36, 36, 52] }
+    },
+    {
+      // Horse, in the wind
+      cells: 12,
+      height: 0.39,
+      body: { pin: [80, 80], at: [0, -88], scale: 1 },
+      head: { pin: [60, 126], at: [46, -98], scale: 0.85 },
+      legs: { pin: [80, 22], scale: 0.66, y: -82, x: [-54, -38, 38, 54] }
     }
   ]
+  const CELLS = kinds.length * 3
 
   interface Animal {
     kind: number
@@ -669,9 +695,15 @@
       rain: 0,
       snow: 0,
       wind: 0,
-      lying: 0 // snow that has settled on the grass
-    }) as { kind: Kind; auto: boolean; rain: number; snow: number; wind: number; lying: number }
+      lying: 0, // snow that has settled on the grass
+      bow: 0 // the rainbow after rain
+    }) as { kind: Kind; auto: boolean; rain: number; snow: number; wind: number; lying: number; bow: number }
+    let bowUntil = 0
     const become = (kind: Kind, auto: boolean) => {
+      // Rain that clears leaves a rainbow for half a minute
+      if (weather.kind === 'rain' && kind === 'clear' && weather.rain > 0.5)
+        bowUntil = performance.now() / 1000 + 34
+      else if (kind !== 'clear') bowUntil = 0
       weather.kind = kind
       weather.auto = auto
       window.dispatchEvent(new CustomEvent('weather', { detail: kind }))
@@ -691,6 +723,11 @@
       become(asked, false)
       if (asked !== 'clear') weather[asked] = 1
       if (asked === 'snow') weather.lying = 1
+    }
+    // ?weather=rainbow shows the sky just after rain
+    if (new URLSearchParams(location.search).get('weather') === 'rainbow' && !still) {
+      become('clear', false)
+      bowUntil = performance.now() / 1000 + 600
     }
     let changeAt = performance.now() / 1000 + 50 + Math.random() * 70
 
@@ -734,6 +771,8 @@
       const ease = 1 - Math.exp(-dt * 0.45)
       for (const kind of ['rain', 'snow', 'wind'] as const)
         weather[kind] += ((weather.kind === kind && !still ? 1 : 0) - weather[kind]) * ease
+      const bowed = t < bowUntil && weather.rain < 0.6 && !still
+      weather.bow = (weather.bow ?? 0) + ((bowed ? 1 : 0) - (weather.bow ?? 0)) * (1 - Math.exp(-dt * 0.35))
       // Snow settles slowly and melts a little faster
       const snowing = weather.kind === 'snow' && !still
       weather.lying += ((snowing ? 1 : 0) - weather.lying) * (1 - Math.exp(-dt * (snowing ? 0.09 : 0.22)))
@@ -943,25 +982,41 @@
       }
       if (still || t < nextAnimal || animals.length >= 2) return
       nextAnimal = t + 9 + Math.random() * 14
-      const depth = 0.06 + Math.random() * 0.2
+      // Who comes out depends on the weather: sheep and cows on a clear
+      // day, ducks in the rain, reindeer in the snow, horses in the wind
+      const roll = Math.random()
+      const kind =
+        weather.kind === 'rain' ? (roll < 0.8 ? 2 : 0)
+        : weather.kind === 'snow' ? (roll < 0.8 ? 3 : 0)
+        : weather.kind === 'wind' ? (roll < 0.75 ? 4 : 1)
+        : roll < 0.6 ? 0 : 1
+      const direction = Math.random() < 0.5 ? 1 : -1
       const x = width * (0.08 + Math.random() * 0.84)
-      const kind = Math.random() < 0.6 ? 0 : 1
-      const y = top(x) + (height - top(x)) * depth
-      animals.push({
-        kind,
-        x,
-        y,
-        size: height * kinds[kind].height * (0.9 + depth * 0.6),
-        direction: Math.random() < 0.5 ? 1 : -1,
-        born: t,
-        life: 18 + Math.random() * 12,
-        act: 'walk',
-        until: t + 2 + Math.random() * 3,
-        speed: 0,
-        stride: Math.random() * 6,
-        head: 0.1
-      })
+      // Ducks come in twos, one behind the other
+      for (let i = 0; i < (kind === 2 ? 2 : 1); i++) {
+        const depth = 0.06 + Math.random() * 0.2
+        const at = x - i * direction * height * 0.22
+        const y = top(at) + (height - top(at)) * depth
+        animals.push({
+          kind,
+          x: at,
+          y,
+          size: height * kinds[kind].height * (0.9 + depth * 0.6),
+          direction,
+          born: t,
+          life: 18 + Math.random() * 12,
+          act: 'walk',
+          until: t + 2 + Math.random() * 3 + i * 0.4,
+          speed: 0,
+          stride: Math.random() * 6,
+          head: 0.1
+        })
+      }
     }
+    // A change in the weather brings its animals out soon after
+    window.addEventListener('weather', () => {
+      nextAnimal = Math.min(nextAnimal, performance.now() / 1000 + 4 + Math.random() * 3)
+    })
 
     const paint = (now: number) => {
       const t = now / 1000
@@ -1061,18 +1116,25 @@
             angle: number,
             light: number
           ) => {
-            gl.uniform4f(mobs.uniforms.uPart, kind.cells + cell, partScale, angle, 6)
+            gl.uniform4f(mobs.uniforms.uPart, kind.cells + cell, partScale, angle, CELLS)
             gl.uniform4f(mobs.uniforms.uPin, pin[0], pin[1], at[0], at[1])
             gl.uniform2f(mobs.uniforms.uLook, alpha, light)
             gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
           }
           const { legs, body, head } = kind
           // Diagonal pairs of legs move together, as in a walk or trot
-          part(2, legs.pin, [legs.x[0], legs.y + bob], legs.scale, -swing, 0.72)
-          part(2, legs.pin, [legs.x[2], legs.y + bob], legs.scale, swing, 0.72)
-          part(0, body.pin, body.at, body.scale, 0, 1)
-          part(2, legs.pin, [legs.x[1], legs.y + bob], legs.scale, swing, 1)
-          part(2, legs.pin, [legs.x[3], legs.y + bob], legs.scale, -swing, 1)
+          if (legs.x.length === 2) {
+            // Two legs: the far one, the body, the near one
+            part(2, legs.pin, [legs.x[1], legs.y + bob], legs.scale, -swing, 0.72)
+            part(0, body.pin, body.at, body.scale, Math.sin(animal.stride) * 0.05 * moving, 1)
+            part(2, legs.pin, [legs.x[0], legs.y + bob], legs.scale, swing, 1)
+          } else {
+            part(2, legs.pin, [legs.x[0], legs.y + bob], legs.scale, -swing, 0.72)
+            part(2, legs.pin, [legs.x[2], legs.y + bob], legs.scale, swing, 0.72)
+            part(0, body.pin, body.at, body.scale, 0, 1)
+            part(2, legs.pin, [legs.x[1], legs.y + bob], legs.scale, swing, 1)
+            part(2, legs.pin, [legs.x[3], legs.y + bob], legs.scale, -swing, 1)
+          }
           const nod =
             animal.act === 'graze' ? Math.sin(t * 5 + animal.born) * 0.05 : Math.sin(animal.stride) * 0.04 * moving
           part(1, head.pin, head.at, head.scale, animal.head + nod, 1)
