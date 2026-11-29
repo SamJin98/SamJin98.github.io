@@ -1,4 +1,6 @@
 ---
+import { Image } from 'astro:assets'
+import type { ImageMetadata } from 'astro'
 import Layout from '@/layouts/Layout.astro'
 import {
   currentWork,
@@ -33,6 +35,13 @@ const groups = [
 ]
 const all = groups.flatMap(group => group.items)
 const internal = (href: string) => href.startsWith('/')
+
+const pictures = import.meta.glob<{ default: ImageMetadata }>(
+  '/src/content/projects/resources/**/*.{png,jpg,jpeg,gif}',
+  { eager: true }
+)
+const picture = (item: ProjectItem) =>
+  item.image && pictures[`/src/content/projects/resources/${item.image}`]?.default
 ---
 
 <Layout
@@ -44,9 +53,9 @@ const internal = (href: string) => href.startsWith('/')
     Projects
   </h1>
 
-  <!-- The list on the left; beside it, a small diagram of whichever project
+  <!-- The list on the left; beside it, a picture or small diagram of whichever project
        the pointer is on (or, without a pointer, the one being read) -->
-  <div class="mt-8 grid items-start gap-x-16 lg:grid-cols-[minmax(0,1fr)_19rem]">
+  <div class="mt-8 grid items-start gap-x-16 lg:grid-cols-[minmax(0,1fr)_24rem]">
     <div id="projects">
       {
         groups.map(group => (
@@ -98,13 +107,23 @@ const internal = (href: string) => href.startsWith('/')
               <span class="font-mono text-xs text-faint">{item.meta}</span>
               <span class="mt-0.5 block font-semibold leading-snug">{item.title}</span>
             </figcaption>
-            <ol class="mt-5 flex flex-col gap-[26px]">
-              {item.steps.map(step => (
-                <li class="node relative rounded-lg border px-3.5 py-2.5 text-sm leading-snug">
-                  {step}
-                </li>
-              ))}
-            </ol>
+            {picture(item) ? (
+              <Image
+                src={picture(item)!}
+                alt=""
+                width={768}
+                loading={i < 3 ? 'eager' : 'lazy'}
+                class="mt-4 w-full rounded-lg border bg-white"
+              />
+            ) : (
+              <ol class="mt-5 flex flex-col gap-[26px]">
+                {item.steps.map(step => (
+                  <li class="node relative rounded-lg border px-3.5 py-2.5 text-sm leading-snug">
+                    {step}
+                  </li>
+                ))}
+              </ol>
+            )}
             {item.note && (
               <p class="mt-3.5 text-[0.8125rem] text-muted-foreground">{item.note}</p>
             )}

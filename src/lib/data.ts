@@ -171,14 +171,17 @@ export const pipeline = [
 
 // Lists on the projects page. `href` starting with `/` is a page on this
 // site; anything else opens in a new tab. No `href` means no public write-up.
-// `steps` is the small diagram shown beside the list: what goes in, what
-// happens to it, and (last) what comes out.
+// Beside the list each project shows its `image` if it has one, otherwise
+// `steps` as a small diagram: what goes in, what happens to it, and (last)
+// what comes out.
 export interface ProjectItem {
   title: string
   meta: string
   line: string
   href?: string
   steps: string[]
+  /** A picture to show instead of the diagram, under src/content/projects/resources */
+  image?: string
   /** A line under the diagram */
   note?: string
 }
@@ -211,6 +214,7 @@ export const sideProjects: ProjectItem[] = [
     meta: '2026 · live demo',
     line: 'A second opinion on your photos. Suggests color fixes and crops from fixed rules, entirely in the browser, with no model.',
     href: 'https://secondlook.samjin98.dev',
+    image: 'second-look/app.png',
     steps: [
       'Your photo',
       'Fixed rules for exposure, color, and framing',
@@ -223,6 +227,7 @@ export const sideProjects: ProjectItem[] = [
     meta: '2025',
     line: 'Turns lecture notes and class materials into personalized study tools. Used across courses.',
     href: '/projects/2025-03-10_ai4edu',
+    image: '2025-03-10_ai4edu/chat.png',
     steps: [
       'Lecture notes and class materials',
       'An LLM that knows the course',
@@ -234,6 +239,7 @@ export const sideProjects: ProjectItem[] = [
     meta: 'open source',
     line: 'Contributor to an open-source data structures and algorithms course.',
     href: '/projects/2024-01-15_hello-algo',
+    image: '2024-01-15_hello-algo/hello-algo_1.png',
     steps: [
       'An open course on data structures and algorithms',
       'Animated illustrations and translations',
@@ -260,6 +266,7 @@ export const research: ProjectItem[] = [
     meta: '2023',
     line: 'A custom MPI-based FSDP framework for scalable training of GPT-2 and BERT.',
     href: '/projects/2023-12-25_fsdp',
+    image: '2023-12-25_fsdp/result.png',
     steps: [
       'GPT-2 or BERT weights',
       'Split into shards across GPUs over MPI',
@@ -272,6 +279,7 @@ export const research: ProjectItem[] = [
     meta: '2023',
     line: 'Causal reasoning inside a VAE, for more coherent reconstructions.',
     href: '/projects/2023-12-15_causal-vae',
+    image: '2023-12-15_causal-vae/arch.png',
     steps: [
       'An image with a missing region',
       'A VAE encodes it into factors',

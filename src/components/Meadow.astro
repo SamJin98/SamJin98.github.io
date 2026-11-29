@@ -662,11 +662,11 @@
           drop.x = Math.random() * width * 1.2 - width * 0.2
           drop.ground = height * (0.5 + Math.random() * 0.5)
         }
-        // Over the text column the rain only shows once it is down at the
-        // grass, so no stroke crosses the writing above
+        // Over the text column the rain is much fainter until it is down
+        // at the grass
         const overText = Math.abs(drop.x - width / 2) < 35 * rem && drop.y < height * 0.4
         data.set(
-          [drop.x, drop.y, 34 * unit, overText ? 0 : weather.rain * (0.3 + 0.3 * drop.seed), drop.seed, 0],
+          [drop.x, drop.y, 34 * unit, weather.rain * (0.3 + 0.3 * drop.seed) * (overText ? 0.3 : 1), drop.seed, 0],
           i * 6
         )
       })

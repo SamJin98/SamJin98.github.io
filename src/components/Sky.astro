@@ -9,7 +9,8 @@
 // 2. The colour is pulled into flat dabs and lit as thick paint.
 //
 // When it rains (Meadow.astro decides when), the clouds grow grey and
-// heavy, the sun dims, and thin strokes of rain fall down the margins.
+// heavy, the sun dims, and thin strokes of rain fall down the margins and,
+// much fainter, behind the text, where beads of water sit as if on glass.
 //
 // Everything fades out towards the centre column, so nothing is painted
 // behind the text. Shown on wide screens only. Until this has started (or
@@ -229,7 +230,7 @@
     uniform sampler2D uPaint;
     uniform vec2 uStep, uSize;
     uniform vec3 uSun;
-    uniform float uRelief, uShine, uRain, uTime, uClear, uRem;
+    uniform float uRelief, uShine, uRain, uTime, uClear, uRem, uNight;
     uniform vec3 uRainTint;
     in vec2 vUv;
     out vec4 outColor;
@@ -266,8 +267,37 @@
         float along = fract(p.y / (190.0 + 130.0 * pace) - uTime * (2.2 + pace * 1.3) + pace * 17.0);
         float drop = smoothstep(0.0, 0.13, along) * step(along, 0.15) * step(0.5, hash(vec2(column, 3.0)));
         float fine = smoothstep(0.11, 0.03, abs(fract(u) - 0.5));
-        float a = drop * fine * uRain * margin * 0.42;
+        // Over the text the strokes are much fainter
+        float a = drop * fine * uRain * mix(0.3, 1.0, margin) * 0.42;
         painted = vec4(uRainTint * a, a) + painted * (1.0 - a);
+
+        // The text column reads as a pane of glass in the rain: beads of
+        // water catch the light on their upper left, and some run down
+        // slowly, leaving a thin wet line behind them
+        float pane = (1.0 - margin) * uRain;
+        if (pane > 0.01) {
+          vec2 cell = vec2(78.0, 220.0);
+          vec2 g = p / cell;
+          vec2 id = floor(g);
+          float h = hash(id + 11.0);
+          float runs = step(0.6, hash(id + 5.0));
+          float size = mix(2.4, 5.4, hash(id + 2.0));
+          float fall = fract(h + uTime * (0.035 + 0.05 * h));
+          vec2 centre = vec2(0.2 + 0.6 * hash(id + 1.0), mix(0.15 + 0.7 * h, fall, runs));
+          float there = step(0.42, hash(id + 9.0))
+            * mix(1.0, smoothstep(0.0, 0.08, fall) * smoothstep(1.0, 0.9, fall), runs);
+          vec2 d = (fract(g) - centre) * cell;
+          vec2 n = d / size;
+          float bead = smoothstep(1.0, 0.7, length(n));
+          float facing = dot(n, vec2(0.62, 0.78));
+          float glint = bead * smoothstep(0.0, 0.8, -facing + 0.15);
+          float under = bead * smoothstep(0.1, 0.9, facing);
+          float wake = runs * smoothstep(1.3, 0.2, abs(d.x)) * smoothstep(-52.0, -2.0, d.y) * step(d.y, 0.0);
+          float bright = (glint * 0.7 + wake * 0.12) * there * pane * mix(1.0, 0.5, uNight);
+          float dim = (under * 0.2 + wake * 0.05) * there * pane * (1.0 - uNight);
+          painted = vec4(vec3(bright), bright) + painted * (1.0 - bright);
+          painted = vec4(uRainTint * 0.5 * dim, dim) + painted * (1.0 - dim);
+        }
       }
       outColor = painted;
     }`
@@ -422,6 +452,7 @@
       gl.uniform1f(relief.uniforms.uRelief, palette.relief)
       gl.uniform1f(relief.uniforms.uShine, palette.shine)
       gl.uniform1f(relief.uniforms.uRain, rain)
+      gl.uniform1f(relief.uniforms.uNight, night)
       gl.uniform1f(relief.uniforms.uTime, t)
       gl.uniform1f(relief.uniforms.uClear, clear)
       gl.uniform1f(relief.uniforms.uRem, rem)
