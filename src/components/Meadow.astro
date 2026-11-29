@@ -677,6 +677,15 @@
       window.dispatchEvent(new CustomEvent('weather', { detail: kind }))
     }
     ;(window as any).__setWeather = (kind: Kind) => become(kind, false)
+    // One step round the switch: the four kinds held by hand, then back to
+    // changing by itself
+    ;(window as any).__nextWeather = () => {
+      if (weather.auto) return become('clear', false)
+      const next = weathers.indexOf(weather.kind) + 1
+      if (next < weathers.length) return become(weathers[next], false)
+      become('clear', true)
+      changeAt = performance.now() / 1000 + 20 + Math.random() * 25
+    }
     const asked = new URLSearchParams(location.search).get('weather') as Kind | null
     if (asked && weathers.includes(asked) && !still) {
       become(asked, false)
@@ -771,7 +780,7 @@
             flake.x,
             flake.y,
             (5 + flake.seed * 5) * unit,
-            weather.snow * (0.55 + 0.4 * flake.seed) * (overText(flake) ? 0.25 : 1),
+            weather.snow * (0.55 + 0.4 * flake.seed) * (overText(flake) ? 0.1 : 1),
             flake.seed,
             -1
           )

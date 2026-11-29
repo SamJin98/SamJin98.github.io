@@ -98,7 +98,7 @@ export const education = [
   }
 ]
 
-// The home page's experience list and the checkpoints on its training curve.
+// The home page's experience list, schools included, and the checkpoints on its training curve.
 // `at` is where the checkpoint sits on the curve's time axis.
 export const timeline = [
   {
@@ -129,22 +129,13 @@ export const timeline = [
     line: 'BERT document matching (3 hours to 2 minutes), LoRA fine-tuning, led a team of 11.'
   },
   {
-    key: 'ibm',
-    label: 'IBM',
-    at: 2019.8,
-    years: '2019',
-    title: 'Software Engineer Intern',
-    place: 'IBM',
-    line: 'Digital twin prototype for Watson in React and Go, plus market analysis for the Watson product line.'
-  },
-  {
-    key: 'ucas',
-    label: 'UCAS',
-    at: 2018.2,
-    years: '2018 – 20',
-    title: 'Research Assistant',
-    place: 'Chinese Academy of Sciences',
-    line: 'Software security: finding vulnerabilities with fuzzing and symbolic execution, and improving AFL fuzzing strategies.'
+    key: 'rpi',
+    label: 'RPI',
+    at: 2016.7,
+    years: '2016 – 21',
+    title: 'BS in IT and Web Science',
+    place: 'Rensselaer Polytechnic Institute',
+    line: 'Minor in Philosophy.'
   }
 ]
 
@@ -197,18 +188,6 @@ export const currentWork: ProjectItem[] = [
 ]
 
 export const sideProjects: ProjectItem[] = [
-  {
-    title: 'e2e on Lynx',
-    meta: '2026 · GitHub',
-    line: 'A ReactLynx shop page tested by LLM agents. The same drag-and-checkout flow, run with two different models and compared.',
-    href: 'https://github.com/SamJin98/lynx-e2e-demo',
-    steps: [
-      'A ReactLynx shop page',
-      'An LLM agent drags items and checks out',
-      'The same flow with a second model',
-      'Two runs, compared'
-    ]
-  },
   {
     title: 'Second Look',
     meta: '2026 · live demo',

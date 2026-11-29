@@ -46,7 +46,8 @@ const isActive = (href: string) =>
         </a>
       ))
     }
-    <!-- The weather: clear, rain, snow, wind, and round again. Hidden until
+    <!-- The weather: changing by itself (marked with a dot), then clear,
+         rain, snow, wind held by hand, and round again. Hidden until
          the meadow, which keeps the weather, is running. -->
     <button
       id="weather-toggle"
@@ -55,7 +56,7 @@ const isActive = (href: string) =>
       data-kind="clear"
       aria-label="Change the weather"
       title="Weather: clear"
-      class="text-foreground/85 hover:text-foreground transition-colors cursor-pointer"
+      class="relative text-foreground/85 hover:text-foreground transition-colors cursor-pointer"
     >
       <svg class="w-clear" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v2"></path><path d="m4.93 4.93 1.41 1.41"></path><path d="M20 12h2"></path><path d="m19.07 4.93-1.41 1.41"></path><path d="M15.947 12.65a4 4 0 0 0-5.925-4.128"></path><path d="M13 22H7a5 5 0 1 1 4.9-6H13a3 3 0 0 1 0 6Z"></path></svg>
       <svg class="w-rain" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"></path><path d="M16 14v6"></path><path d="M8 14v6"></path><path d="M12 16v6"></path></svg>
@@ -162,21 +163,20 @@ const isActive = (href: string) =>
     })
   }
   // The weather button shows the present weather and moves on to the next
-  const order = ['clear', 'rain', 'snow', 'wind']
   const show = () => {
     const button = document.getElementById('weather-toggle')
     const state = (window as any).__weather
     if (!button || !state || !(window as any).__setWeather) return
     button.hidden = false
     button.dataset.kind = state.kind
-    button.title = `Weather: ${state.kind}`
+    button.toggleAttribute('data-auto', state.auto)
+    button.title = state.auto ? `Weather: changes by itself (${state.kind} now)` : `Weather: ${state.kind}`
   }
   window.addEventListener('weather', show)
   document.addEventListener('astro:page-load', () => {
     show()
     document.getElementById('weather-toggle')?.addEventListener('click', () => {
-      const state = (window as any).__weather
-      ;(window as any).__setWeather?.(order[(order.indexOf(state?.kind) + 1) % order.length])
+      ;(window as any).__nextWeather?.()
     })
   })
 
@@ -195,6 +195,18 @@ const isActive = (href: string) =>
 </script>
 
 <style>
+  /* A small dot marks the weather that changes by itself */
+  #weather-toggle[data-auto]::after {
+    content: '';
+    position: absolute;
+    top: -3px;
+    right: -5px;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+
   #weather-toggle svg {
     display: none;
   }

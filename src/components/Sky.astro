@@ -316,7 +316,7 @@
           at.x += sin(uTime * 0.9 + hash(id + 3.0) * 6.2831853) * 0.13;
           float size = mix(1.7, 3.4, hash(id + 5.0)) * mix(0.8, 1.25, near);
           float flake = smoothstep(size, size * 0.3, length((fract(q) - at) * cell));
-          float a = flake * uSnow * mix(0.22, 1.0, margin) * 0.85;
+          float a = flake * uSnow * mix(0.09, 1.0, margin) * 0.85;
           painted = vec4(uFlake * a, a) + painted * (1.0 - a);
         }
       }
@@ -543,7 +543,7 @@
       near = Math.max(0, 1 - distance / (sun[2] * 9)) ** 1.5
     })
     // The clouds are the weather's switch: a click on one moves on to the
-    // next kind (clear, rain, snow, wind). The header has a button for the
+    // next (clear, rain, snow, wind, then back to changing by itself). The header has a button for the
     // same thing.
     const onCloud = (event: MouseEvent) => {
       if (!width || !(window as any).__setWeather) return false
@@ -563,9 +563,7 @@
     })
     addEventListener('click', event => {
       if (!onCloud(event)) return
-      const order = ['clear', 'rain', 'snow', 'wind']
-      const now = (window as any).__weather?.kind ?? 'clear'
-      ;(window as any).__setWeather(order[(order.indexOf(now) + 1) % order.length])
+      ;(window as any).__nextWeather?.()
     })
     addEventListener('resize', resize)
 
