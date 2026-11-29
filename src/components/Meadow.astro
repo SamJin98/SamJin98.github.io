@@ -8,7 +8,8 @@
 //    moment and lets it swing back, taking its neighbours with it. Pressed
 //    grass shows its dark underside by day and a faint glow on some tips at
 //    night. Now and then a sheep or a cow walks through, grazes, and leaves.
-//    Now and then a light rain passes: the wind picks up and the grass darkens.
+//    The weather changes too: rain bends and darkens the grass and splashes
+//    on it, snow settles on the tips, a strong wind carries petals across.
 // 2. The picture is worked over like thick oil paint: colours are pulled
 //    into flat dabs, and the dabs are lit from the upper left.
 // 3. Fireflies (night) or butterflies (day) are drawn on top.
@@ -121,7 +122,8 @@
     layout(location = 1) in vec4 aRoot;  // x, depth, two seeds
     layout(location = 2) in vec4 aKind;  // flower, seed, two more seeds
     uniform vec2 uSize;
-    uniform float uTime, uMotion, uNight, uUnit, uRain;
+    uniform float uTime, uMotion, uNight, uUnit, uRain, uGale, uSnow;
+    uniform vec3 uSnowTint;
     uniform sampler2D uField;  // lean, press, glow from the spring field
     uniform vec4 uMobs[4];     // x, y, reach, strength
     uniform vec3 uRootTint, uDeep, uFresh, uDry, uPatch, uTip, uPressed, uGlow;
@@ -175,9 +177,10 @@
       gust = gust * gust * (3.0 - 2.0 * gust);
       float ripple = noise(vec2(root.x * 0.0055 - uTime * 0.75, root.y * 0.012)) * 2.0 - 1.0;
       float flutter = sin(uTime * (2.4 + h1 * 1.6) + h2 * 6.2831853 + root.x * 0.014);
-      float wind = uMotion * (1.15 + uRain * 0.55) * (0.1 + 0.62 * gust + 0.14 * ripple + 0.06 * flutter + flower * 0.1 * flutter);
+      float wind = uMotion * (1.15 + uRain * 0.55 + uGale * 1.25) * (0.1 + 0.62 * gust + 0.14 * ripple + 0.06 * flutter + flower * 0.1 * flutter);
 
-      float own = (h2 * 2.0 - 1.0) * mix(0.08, 0.42, h1) * (1.0 - flower * 0.7);
+      // In the rain the blades hang heavier to whichever side they lean
+      float own = (h2 * 2.0 - 1.0) * mix(0.08, 0.42, h1) * (1.0 - flower * 0.7) * (1.0 + uRain * 0.9 + uSnow * 0.5);
       float bend = clamp(own * (1.0 - press * 0.6) + wind * (1.0 - press * 0.5) + lean * (1.0 + flower * 0.4) + away * 0.9, -1.5, 1.5);
       if (abs(bend) < 1e-3) bend = 1e-3;
 
@@ -209,7 +212,10 @@
       float lit = field.z * step(0.58, h3) * (0.6 + 0.4 * h5);
       c += uGlow * lit * smoothstep(0.25, 1.0, s) * 0.34 * uNight;
       // Wet grass is a little darker
-      vColour = c * (1.0 - uRain * 0.1);
+      // Wet grass is darker and cooler; snow settles on the upper parts
+      c = mix(c, c * vec3(0.8, 0.92, 0.98), uRain * 0.6) * (1.0 - uRain * 0.08);
+      c = mix(c, uSnowTint, uSnow * smoothstep(0.4, 0.95, s) * (0.5 + 0.5 * h5));
+      vColour = c;
 
       // Nearer blades cover farther ones
       float order = y / (uSize.y * 1.3);
@@ -302,16 +308,40 @@
       }
     }`
 
-  // Rain: each drop is a short slanted stroke, leaning the way the wind blows
+  // What the weather brings: rain as short slanted strokes with small
+  // splashes where they land, snow as soft dots, petals on the wind
   const RAIN_FS = /* glsl */ `#version 300 es
     precision highp float;
-    uniform vec3 uTint;
+    uniform vec3 uTint, uFlake;
+    uniform float uPetal;
     in float vAlpha, vSeed, vBeat;
     out vec4 outColor;
     void main() {
       vec2 p = gl_PointCoord * 2.0 - 1.0;
-      float a = smoothstep(0.07, 0.0, abs(p.x - p.y * 0.22)) * smoothstep(1.0, 0.2, abs(p.y)) * vAlpha;
-      outColor = vec4(uTint * a, a);
+      vec3 colour = uTint;
+      float a;
+      if (vBeat > 0.0) {
+        // A splash: a flat ring that spreads and fades
+        float r = length(vec2(p.x, p.y * 2.6));
+        a = smoothstep(0.2, 0.0, abs(r - (0.2 + 0.7 * vBeat))) * (1.0 - vBeat) * vAlpha;
+      } else if (vBeat < -1.5) {
+        // A petal: a small tilted oval in one of the flowers' colours
+        float turn = vSeed * 6.2831853;
+        vec2 q = mat2(cos(turn), -sin(turn), sin(turn), cos(turn)) * p;
+        a = smoothstep(1.0, 0.7, length(q * vec2(1.0, 1.9))) * vAlpha;
+        colour = vSeed < 0.3 ? vec3(0.96, 0.94, 0.88)
+          : vSeed < 0.55 ? vec3(0.95, 0.75, 0.23)
+          : vSeed < 0.8 ? vec3(0.91, 0.54, 0.63)
+          : vec3(0.61, 0.56, 0.84);
+        colour *= uPetal;
+      } else if (vBeat < -0.5) {
+        // A snowflake: a soft dot
+        a = smoothstep(1.0, 0.25, length(p)) * vAlpha;
+        colour = uFlake;
+      } else {
+        a = smoothstep(0.07, 0.0, abs(p.x - p.y * 0.22)) * smoothstep(1.0, 0.2, abs(p.y)) * vAlpha;
+      }
+      outColor = vec4(colour * a, a);
     }`
 
   // Pulls the picture into flat dabs: around every point, the calmest of
@@ -626,51 +656,141 @@
         return [name, sheet]
       })
     )
-    // Weather: now and then a light rain passes over for half a minute.
-    // The sky (Sky.astro) reads the same value. ?weather=rain keeps it on.
-    const weather = ((window as any).__weather ??= { rain: 0 }) as { rain: number }
-    const alwaysRain = new URLSearchParams(location.search).get('weather') === 'rain'
-    let rainFrom = performance.now() / 1000 + 50 + Math.random() * 70
-    let rainUntil = 0
-    let drops: { x: number; y: number; speed: number; ground: number; seed: number }[] = []
-    const pour = (t: number, dt: number) => {
-      if (!rainUntil && (t > rainFrom || alwaysRain)) rainUntil = alwaysRain ? Infinity : t + 28 + Math.random() * 20
-      if (rainUntil && t > rainUntil) {
-        rainUntil = 0
-        rainFrom = t + 150 + Math.random() * 170
-      }
-      weather.rain += ((rainUntil && !still ? 1 : 0) - weather.rain) * (1 - Math.exp(-dt * 0.45))
-      if (alwaysRain && !still) weather.rain = 1
-      if (weather.rain < 0.01) return new Float32Array(0)
-      const rem = parseFloat(getComputedStyle(root).fontSize) || 16
-      const wanted = Math.round((width / 1700) * 120)
-      while (drops.length < wanted)
-        drops.push({
+    // Weather. One kind at a time: clear, rain, snow or wind. Left alone it
+    // is mostly clear, and now and then a shower, a flurry or a gust passes
+    // for half a minute. Chosen by hand (a click on a cloud, or the button
+    // in the header) it stays until it is changed. Sky.astro reads the same
+    // values. ?weather=rain (or snow, wind, clear) starts with that kind.
+    type Kind = 'clear' | 'rain' | 'snow' | 'wind'
+    const weathers: Kind[] = ['clear', 'rain', 'snow', 'wind']
+    const weather = ((window as any).__weather ??= {
+      kind: 'clear',
+      auto: true,
+      rain: 0,
+      snow: 0,
+      wind: 0,
+      lying: 0 // snow that has settled on the grass
+    }) as { kind: Kind; auto: boolean; rain: number; snow: number; wind: number; lying: number }
+    const become = (kind: Kind, auto: boolean) => {
+      weather.kind = kind
+      weather.auto = auto
+      window.dispatchEvent(new CustomEvent('weather', { detail: kind }))
+    }
+    ;(window as any).__setWeather = (kind: Kind) => become(kind, false)
+    const asked = new URLSearchParams(location.search).get('weather') as Kind | null
+    if (asked && weathers.includes(asked) && !still) {
+      become(asked, false)
+      if (asked !== 'clear') weather[asked] = 1
+      if (asked === 'snow') weather.lying = 1
+    }
+    let changeAt = performance.now() / 1000 + 50 + Math.random() * 70
+
+    interface Speck {
+      x: number
+      y: number
+      speed: number
+      ground: number
+      seed: number
+    }
+    let drops: Speck[] = []
+    let flakes: Speck[] = []
+    let petals: Speck[] = []
+    let splashes: { x: number; y: number; born: number }[] = []
+    const fill = (list: Speck[], wanted: number, speed: () => number) => {
+      while (list.length < wanted)
+        list.push({
           x: Math.random() * width * 1.2 - width * 0.2,
           y: Math.random() * height,
-          speed: (520 + Math.random() * 260) * unit,
+          speed: speed() * unit,
           ground: height * (0.5 + Math.random() * 0.5),
           seed: Math.random()
         })
-      drops.length = wanted
-      const data = new Float32Array(wanted * 6)
-      drops.forEach((drop, i) => {
-        drop.y += drop.speed * dt
-        drop.x += drop.speed * 0.22 * dt
-        if (drop.y > drop.ground) {
-          drop.y = -20 * unit
-          drop.x = Math.random() * width * 1.2 - width * 0.2
-          drop.ground = height * (0.5 + Math.random() * 0.5)
+      list.length = wanted
+    }
+
+    // Moves whatever is falling or blowing and returns it as points to draw:
+    // x, y, size, alpha, seed, and what it is (0 a rain stroke, 0..1 a
+    // splash by age, -1 a snowflake, -2 a petal)
+    const pour = (t: number, dt: number) => {
+      if (weather.auto && !still && t > changeAt) {
+        if (weather.kind === 'clear') {
+          const roll = Math.random()
+          become(roll < 0.5 ? 'rain' : roll < 0.8 ? 'wind' : 'snow', true)
+          changeAt = t + 28 + Math.random() * 20
+        } else {
+          become('clear', true)
+          changeAt = t + 150 + Math.random() * 170
         }
-        // Over the text column the rain is much fainter until it is down
-        // at the grass
-        const overText = Math.abs(drop.x - width / 2) < 35 * rem && drop.y < height * 0.4
-        data.set(
-          [drop.x, drop.y, 34 * unit, weather.rain * (0.3 + 0.3 * drop.seed) * (overText ? 0.13 : 1), drop.seed, 0],
-          i * 6
-        )
-      })
-      return data
+      }
+      const ease = 1 - Math.exp(-dt * 0.45)
+      for (const kind of ['rain', 'snow', 'wind'] as const)
+        weather[kind] += ((weather.kind === kind && !still ? 1 : 0) - weather[kind]) * ease
+      // Snow settles slowly and melts a little faster
+      const snowing = weather.kind === 'snow' && !still
+      weather.lying += ((snowing ? 1 : 0) - weather.lying) * (1 - Math.exp(-dt * (snowing ? 0.09 : 0.22)))
+
+      const rem = parseFloat(getComputedStyle(root).fontSize) || 16
+      // Over the text column things are much fainter until they are down
+      // at the grass
+      const overText = (speck: { x: number; y: number }) =>
+        Math.abs(speck.x - width / 2) < 35 * rem && speck.y < height * 0.4
+      const points: number[] = []
+      const again = (speck: Speck) => {
+        speck.x = Math.random() * width * 1.2 - width * 0.2
+        speck.ground = height * (0.5 + Math.random() * 0.5)
+      }
+
+      if (weather.rain > 0.01) {
+        fill(drops, Math.round((width / 1700) * 120), () => 520 + Math.random() * 260)
+        for (const drop of drops) {
+          drop.y += drop.speed * dt
+          drop.x += drop.speed * 0.22 * dt
+          if (drop.y > drop.ground) {
+            // Where a drop lands, a small ring spreads on the grass
+            if (drop.seed < 0.5 && splashes.length < 90) splashes.push({ x: drop.x, y: drop.ground, born: t })
+            drop.y = -20 * unit
+            again(drop)
+          }
+          points.push(drop.x, drop.y, 34 * unit, weather.rain * (0.3 + 0.3 * drop.seed) * (overText(drop) ? 0.13 : 1), drop.seed, 0)
+        }
+        splashes = splashes.filter(splash => t - splash.born < 0.32)
+        for (const splash of splashes)
+          points.push(splash.x, splash.y, 16 * unit, weather.rain * 0.55, 0, Math.max(0.01, (t - splash.born) / 0.32))
+      }
+
+      if (weather.snow > 0.01) {
+        fill(flakes, Math.round((width / 1700) * 150), () => 34 + Math.random() * 40)
+        for (const flake of flakes) {
+          flake.y += flake.speed * dt
+          flake.x += (10 + Math.sin(t * 1.1 + flake.seed * 40) * 16) * unit * dt
+          if (flake.y > flake.ground) {
+            flake.y = -8 * unit
+            again(flake)
+          }
+          points.push(
+            flake.x,
+            flake.y,
+            (5 + flake.seed * 5) * unit,
+            weather.snow * (0.55 + 0.4 * flake.seed) * (overText(flake) ? 0.25 : 1),
+            flake.seed,
+            -1
+          )
+        }
+      }
+
+      if (weather.wind > 0.01) {
+        fill(petals, Math.round((width / 1700) * 30), () => 170 + Math.random() * 150)
+        for (const petal of petals) {
+          petal.x += petal.speed * dt
+          petal.y += (Math.sin(t * 2.3 + petal.seed * 50) * 26 + 6) * unit * dt
+          if (petal.x > width + 20) {
+            petal.x = -20 - Math.random() * width * 0.3
+            petal.y = height * (0.12 + Math.random() * 0.6)
+          }
+          points.push(petal.x, petal.y, (9 + petal.seed * 5) * unit, weather.wind * (overText(petal) ? 0.3 : 0.95), petal.seed, -2)
+        }
+      }
+      return new Float32Array(points)
     }
 
     let animals: Animal[] = []
@@ -766,8 +886,10 @@
         if (mote.life === Infinity) mote.x = ((mote.x % width) + width) % width
         const age = t - mote.born
         const fade = Math.min(1, age / 0.6, (mote.life - age) / 1.2)
-        // Butterflies keep out of the rain
-        const blink = night ? 0.25 + 0.75 * Math.max(0, Math.sin(t * 1.5 + k)) ** 2 : 1 - weather.rain * 0.85
+        // Fireflies and butterflies keep out of the weather
+        const blink =
+          (night ? 0.25 + 0.75 * Math.max(0, Math.sin(t * 1.5 + k)) ** 2 : 1) *
+          (1 - 0.85 * Math.max(weather.rain, weather.snow * 0.8, weather.wind * 0.6))
         data.set(
           [mote.x, mote.y, night ? 20 : 15 + mote.seed * 6, fade * blink, mote.seed, Math.abs(Math.sin(t * 13 + k))],
           i * 6
@@ -877,6 +999,9 @@
       gl.uniform1f(blades.uniforms.uNight, night)
       gl.uniform1f(blades.uniforms.uUnit, unit)
       gl.uniform1f(blades.uniforms.uRain, weather.rain)
+      gl.uniform1f(blades.uniforms.uGale, weather.wind)
+      gl.uniform1f(blades.uniforms.uSnow, weather.lying)
+      gl.uniform3fv(blades.uniforms.uSnowTint, night ? [0.62, 0.67, 0.78] : [0.95, 0.96, 0.97])
       gl.activeTexture(gl.TEXTURE0)
       gl.bindTexture(gl.TEXTURE_2D, field.texture)
       gl.uniform1i(blades.uniforms.uField, 0)
@@ -968,7 +1093,8 @@
       gl.uniform2f(relief.uniforms.uStep, reach / canvas.width, reach / canvas.height)
       gl.uniform2f(relief.uniforms.uSize, width, height)
       gl.uniform1f(relief.uniforms.uRelief, palette.relief)
-      gl.uniform1f(relief.uniforms.uShine, palette.shine)
+      // Wet paint shines more
+      gl.uniform1f(relief.uniforms.uShine, palette.shine * (1 + weather.rain * 1.6))
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
 
       // 4. What is in the air
@@ -987,7 +1113,7 @@
         gl.disable(gl.BLEND)
       }
 
-      // 5. Rain, when there is any
+      // 5. Rain, snow or petals, when there are any
       if (falling.length) {
         gl.enable(gl.BLEND)
         gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
@@ -995,6 +1121,8 @@
         gl.uniform2f(shower.uniforms.uSize, width, height)
         gl.uniform1f(shower.uniforms.uRatio, reach)
         gl.uniform3fv(shower.uniforms.uTint, night ? [0.66, 0.71, 0.84] : [0.5, 0.55, 0.61])
+        gl.uniform3fv(shower.uniforms.uFlake, night ? [0.86, 0.89, 0.96] : [0.98, 0.98, 1])
+        gl.uniform1f(shower.uniforms.uPetal, night ? 0.6 : 1)
         gl.bindVertexArray(flock)
         gl.bindBuffer(gl.ARRAY_BUFFER, points)
         gl.bufferData(gl.ARRAY_BUFFER, falling, gl.DYNAMIC_DRAW)

@@ -8,8 +8,9 @@
 //    sun is lit, and the nearer a cloud is to it, the warmer its light.
 // 2. The colour is pulled into flat dabs and lit as thick paint.
 //
-// When it rains (Meadow.astro decides when), the clouds grow grey and
-// heavy, the sun dims, and thin strokes of rain fall down the margins and,
+// The clouds drift slowly across the page, and a click on one changes the
+// weather. When it rains (Meadow.astro keeps the weather), the clouds grow
+// grey and heavy, the sun dims, and thin strokes of rain fall down the margins and,
 // much fainter, behind the text, where beads of water sit as if on glass.
 //
 // Everything fades out towards the centre column, so nothing is painted
@@ -53,6 +54,7 @@
       cloudShade: hex('#dcbcb2'),
       storm: hex('#a3a4ab'),
       rain: hex('#7f8d9c'),
+      flake: hex('#a9b5c6'),
       warmth: hex('#f8dc9a'),
       haloStrength: 0.8,
       cloudStrength: 0.85,
@@ -68,6 +70,7 @@
       cloudShade: hex('#2b2a48'),
       storm: hex('#23243a'),
       rain: hex('#a9b6d6'),
+      flake: hex('#e4e9f4'),
       warmth: hex('#a9a6cf'),
       haloStrength: 0.55,
       cloudStrength: 0.8,
@@ -230,8 +233,8 @@
     uniform sampler2D uPaint;
     uniform vec2 uStep, uSize;
     uniform vec3 uSun;
-    uniform float uRelief, uShine, uRain, uTime, uClear, uRem, uNight;
-    uniform vec3 uRainTint;
+    uniform float uRelief, uShine, uRain, uSnow, uTime, uClear, uRem, uNight;
+    uniform vec3 uRainTint, uFlake;
     in vec2 vUv;
     out vec4 outColor;
     ${NOISE}
@@ -299,6 +302,24 @@
           painted = vec4(uRainTint * 0.5 * dim, dim) + painted * (1.0 - dim);
         }
       }
+      // Snow: two depths of soft flakes drifting down, the nearer ones
+      // larger and quicker. Fainter over the text.
+      if (uSnow > 0.01) {
+        vec2 p = vec2(vUv.x, 1.0 - vUv.y) * uSize;
+        float margin = smoothstep(uClear, uClear + uRem * 5.0, abs(p.x - uSize.x * 0.5));
+        for (int layer = 0; layer < 2; layer++) {
+          float near = float(layer);
+          float cell = mix(64.0, 104.0, near);
+          vec2 q = vec2(p.x - uTime * (7.0 + 9.0 * near), p.y - uTime * (34.0 + 26.0 * near)) / cell;
+          vec2 id = floor(q) + near * 37.0;
+          vec2 at = vec2(hash(id), hash(id + 7.0)) * 0.6 + 0.2;
+          at.x += sin(uTime * 0.9 + hash(id + 3.0) * 6.2831853) * 0.13;
+          float size = mix(1.7, 3.4, hash(id + 5.0)) * mix(0.8, 1.25, near);
+          float flake = smoothstep(size, size * 0.3, length((fract(q) - at) * cell));
+          float a = flake * uSnow * mix(0.22, 1.0, margin) * 0.85;
+          painted = vec4(uFlake * a, a) + painted * (1.0 - a);
+        }
+      }
       outColor = painted;
     }`
 
@@ -318,6 +339,9 @@
     let near = 0
     let nowNear = 0
     let raining = false
+    let travel = 0
+    let lastT = 0
+    let places = new Float32Array(20)
     const pointer = { x: 0.5, y: 0.5, nowX: 0.5, nowY: 0.5 }
 
     const program = (fragment: string) => {
@@ -368,19 +392,30 @@
 
     // Where the clouds rest: which side, how far out into the margin
     // (0 at the text, 1 at the window's edge), how far down and how wide,
-    // in rem, and how much each moves with the pointer
+    // in rem, how much each moves with the pointer, and how fast it drifts.
+    // The last one starts behind the text and comes out later.
     const clouds = [
-      { side: -1, out: 0.56, y: 9, wide: 17, depth: 14, seed: 0.13 },
-      { side: 1, out: 0.42, y: 15.5, wide: 13, depth: 9, seed: 0.47 },
-      { side: 1, out: 0.6, y: 27.5, wide: 15, depth: 11, seed: 0.71 },
-      { side: -1, out: 0.66, y: 31, wide: 11, depth: 6, seed: 0.89 }
+      { side: -1, out: 0.56, y: 9, wide: 17, depth: 14, seed: 0.13, pace: 1 },
+      { side: 1, out: 0.42, y: 15.5, wide: 13, depth: 9, seed: 0.47, pace: 0.7 },
+      { side: 1, out: 0.6, y: 27.5, wide: 15, depth: 11, seed: 0.71, pace: 0.85 },
+      { side: -1, out: 0.66, y: 31, wide: 11, depth: 6, seed: 0.89, pace: 0.55 },
+      { side: -1, out: -1.6, y: 20, wide: 14, depth: 8, seed: 0.31, pace: 0.65 }
     ]
 
     const paint = (now: number) => {
       const t = still ? 40 : now / 1000
-      // Meadow.astro decides when it rains
-      const rain: number = (window as any).__weather?.rain ?? 0
-      raining = rain > 0.01
+      // Meadow.astro keeps the weather
+      const weather = (window as any).__weather ?? {}
+      const rain: number = weather.rain ?? 0
+      const snow: number = weather.snow ?? 0
+      const wind: number = weather.wind ?? 0
+      raining = rain > 0.01 || snow > 0.01
+      // Clouds turn grey for rain and, less so, for snow
+      const heavy = Math.min(1, rain + snow * 0.5)
+      // They drift with the wind, slowly; in a gale several times faster
+      const dt = Math.min(0.2, lastT ? t - lastT : 0)
+      lastT = t
+      travel += dt * (5 + wind * 34 + rain * 4)
       const palette = palettes[theme()]
       const night = theme() === 'dark' ? 1 : 0
       pointer.nowX += (pointer.x - pointer.nowX) * 0.08
@@ -390,13 +425,17 @@
       // The text column is 32rem to each side of the middle
       const clear = 33.5 * rem
       const room = Math.max(0, width / 2 - clear)
-      const places = new Float32Array(20)
+      places = new Float32Array(20)
       clouds.forEach((cloud, i) => {
-        const wide = Math.min(cloud.wide * rem, room * 1.5) * (1 + rain * 0.3)
-        const sway = Math.sin(t * 0.021 + cloud.seed * 40) * 1.4 * rem
+        const wide = Math.min(cloud.wide * rem, room * 1.5) * (1 + heavy * 0.3)
+        // Each crosses the page at its own pace and comes round again. While
+        // it is behind the text it is not painted.
+        const span = width + wide * 2.4
+        const start = width / 2 + cloud.side * (clear + room * cloud.out)
+        const x = ((((start + travel * cloud.pace + wide * 1.2) % span) + span) % span) - wide * 1.2
         places.set(
           [
-            width / 2 + cloud.side * (clear + room * cloud.out) + sway + (0.5 - pointer.nowX) * cloud.depth * 2,
+            x + (0.5 - pointer.nowX) * cloud.depth * 2,
             cloud.y * rem + Math.sin(t * 0.013 + cloud.seed * 9) * 0.3 * rem + (0.5 - pointer.nowY) * cloud.depth * 0.6,
             room > 5 * rem ? wide : 0,
             cloud.seed
@@ -420,7 +459,7 @@
       gl.uniform1f(sky.uniforms.uClear, clear)
       gl.uniform1f(sky.uniforms.uRem, rem)
       gl.uniform1f(sky.uniforms.uNight, night)
-      gl.uniform1f(sky.uniforms.uRain, rain)
+      gl.uniform1f(sky.uniforms.uRain, heavy)
       gl.uniform3fv(sky.uniforms.uStorm, palette.storm)
       gl.uniform4fv(sky.uniforms.uClouds, places)
       gl.uniform3fv(sky.uniforms.uCore, palette.core)
@@ -452,6 +491,8 @@
       gl.uniform1f(relief.uniforms.uRelief, palette.relief)
       gl.uniform1f(relief.uniforms.uShine, palette.shine)
       gl.uniform1f(relief.uniforms.uRain, rain)
+      gl.uniform1f(relief.uniforms.uSnow, snow)
+      gl.uniform3fv(relief.uniforms.uFlake, palette.flake)
       gl.uniform1f(relief.uniforms.uNight, night)
       gl.uniform1f(relief.uniforms.uTime, t)
       gl.uniform1f(relief.uniforms.uClear, clear)
@@ -500,6 +541,31 @@
       pointer.y = event.clientY / innerHeight
       const distance = Math.hypot(sun[0] - event.clientX, sun[1] - event.clientY)
       near = Math.max(0, 1 - distance / (sun[2] * 9)) ** 1.5
+    })
+    // The clouds are the weather's switch: a click on one moves on to the
+    // next kind (clear, rain, snow, wind). The header has a button for the
+    // same thing.
+    const onCloud = (event: MouseEvent) => {
+      if (!width || !(window as any).__setWeather) return false
+      if ((event.target as Element).closest?.('a, button, input, select, textarea, label, summary, [data-item]')) return false
+      const box = canvas.getBoundingClientRect()
+      const x = event.clientX - box.left
+      const y = event.clientY - box.top
+      if (Math.abs(x - width / 2) < 33.5 * rem) return false
+      for (let i = 0; i < 5; i++) {
+        const wide = places[i * 4 + 2]
+        if (wide && Math.abs(x - places[i * 4]) < wide * 0.6 && Math.abs(y - places[i * 4 + 1]) < wide * 0.24) return true
+      }
+      return false
+    }
+    addEventListener('pointermove', event => {
+      root.style.cursor = onCloud(event) ? 'pointer' : ''
+    })
+    addEventListener('click', event => {
+      if (!onCloud(event)) return
+      const order = ['clear', 'rain', 'snow', 'wind']
+      const now = (window as any).__weather?.kind ?? 'clear'
+      ;(window as any).__setWeather(order[(order.indexOf(now) + 1) % order.length])
     })
     addEventListener('resize', resize)
 
