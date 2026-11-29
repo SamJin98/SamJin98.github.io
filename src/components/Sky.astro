@@ -465,7 +465,7 @@
       const button = document.querySelector('.page-sun')?.getBoundingClientRect()
       if (!box.width || !button?.width) {
         // Too narrow for the painted sky: the still pictures take over
-        delete root.dataset.sky
+        delete canvas.dataset.on
         width = 0
         return
       }
@@ -481,7 +481,7 @@
       canvas.height = Math.max(1, Math.round(height * ratio))
       size(soft)
       size(dabbed)
-      root.dataset.sky = 'painted'
+      canvas.dataset.on = 'true'
       paint(performance.now())
     }
 
