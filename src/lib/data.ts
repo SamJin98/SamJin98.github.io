@@ -171,37 +171,74 @@ export const pipeline = [
 
 // Lists on the projects page. `href` starting with `/` is a page on this
 // site; anything else opens in a new tab. No `href` means no public write-up.
+// `steps` is the small diagram shown beside the list: what goes in, what
+// happens to it, and (last) what comes out.
 export interface ProjectItem {
   title: string
   meta: string
   line: string
   href?: string
+  steps: string[]
+  /** A line under the diagram */
+  note?: string
 }
+
+export const currentWork: ProjectItem[] = [
+  {
+    title: 'Getting models to write Lynx code',
+    meta: 'ByteDance · 2025 – now',
+    line: 'A knowledge base, a coding agent, a benchmark, and RL training. Each one feeds the next.',
+    steps: pipeline.map(step => step.title),
+    note: 'The trained model goes back into the agent.'
+  }
+]
 
 export const sideProjects: ProjectItem[] = [
   {
     title: 'e2e on Lynx',
     meta: '2026 · GitHub',
     line: 'A ReactLynx shop page tested by LLM agents. The same drag-and-checkout flow, run with two different models and compared.',
-    href: 'https://github.com/SamJin98/lynx-e2e-demo'
+    href: 'https://github.com/SamJin98/lynx-e2e-demo',
+    steps: [
+      'A ReactLynx shop page',
+      'An LLM agent drags items and checks out',
+      'The same flow with a second model',
+      'Two runs, compared'
+    ]
   },
   {
     title: 'Second Look',
     meta: '2026 · live demo',
     line: 'A second opinion on your photos. Suggests color fixes and crops from fixed rules, entirely in the browser, with no model.',
-    href: 'https://secondlook.samjin98.dev'
+    href: 'https://secondlook.samjin98.dev',
+    steps: [
+      'Your photo',
+      'Fixed rules for exposure, color, and framing',
+      'Suggested fixes and crops'
+    ],
+    note: 'Runs in the browser. No model.'
   },
   {
     title: 'AI4EDU study assistant',
     meta: '2025',
     line: 'Turns lecture notes and class materials into personalized study tools. Used across courses.',
-    href: '/projects/2025-03-10_ai4edu'
+    href: '/projects/2025-03-10_ai4edu',
+    steps: [
+      'Lecture notes and class materials',
+      'An LLM that knows the course',
+      'Study tools for each student'
+    ]
   },
   {
     title: 'Hello Algo',
     meta: 'open source',
     line: 'Contributor to an open-source data structures and algorithms course.',
-    href: '/projects/2024-01-15_hello-algo'
+    href: '/projects/2024-01-15_hello-algo',
+    steps: [
+      'An open course on data structures and algorithms',
+      'Animated illustrations and translations',
+      'Easier to follow for beginners'
+    ]
   }
 ]
 
@@ -210,19 +247,37 @@ export const research: ProjectItem[] = [
     title: 'KV-cache pooling and attention selection',
     meta: 'Case Western · 2024',
     line: 'Reusing KV cache across requests for about 30% faster generation.',
-    href: '/blog/2024-10-11_optimizing-kv-cache-llm-inference'
+    href: '/blog/2024-10-11_optimizing-kv-cache-llm-inference',
+    steps: [
+      'Incoming requests',
+      'A shared pool of KV caches',
+      'Attention picks what can be reused',
+      'About 30% faster generation'
+    ]
   },
   {
     title: 'Distributed GPT-2 training with FSDP',
     meta: '2023',
     line: 'A custom MPI-based FSDP framework for scalable training of GPT-2 and BERT.',
-    href: '/projects/2023-12-25_fsdp'
+    href: '/projects/2023-12-25_fsdp',
+    steps: [
+      'GPT-2 or BERT weights',
+      'Split into shards across GPUs over MPI',
+      'Each layer gathered only while it runs',
+      'Training beyond one GPU of memory'
+    ]
   },
   {
     title: 'CausalVAE for image inpainting',
     meta: '2023',
     line: 'Causal reasoning inside a VAE, for more coherent reconstructions.',
-    href: '/projects/2023-12-15_causal-vae'
+    href: '/projects/2023-12-15_causal-vae',
+    steps: [
+      'An image with a missing region',
+      'A VAE encodes it into factors',
+      'A causal layer relates the factors',
+      'A more coherent reconstruction'
+    ]
   }
 ]
 
@@ -230,16 +285,33 @@ export const earlierWork: ProjectItem[] = [
   {
     title: 'BERT document matching',
     meta: 'CREC · 2021 – 23',
-    line: 'Text similarity that cut a 3 hour matching job to 2 minutes.'
+    line: 'Text similarity that cut a 3 hour matching job to 2 minutes.',
+    steps: [
+      'Pairs of documents',
+      'BERT embeddings',
+      'Similarity search',
+      '3 hours down to 2 minutes'
+    ]
   },
   {
     title: 'LoRA fine-tuning of ChatGLM-6B',
     meta: 'CREC · 2022 – 23',
-    line: 'Domain question answering, about 35% more accurate after fine-tuning.'
+    line: 'Domain question answering, about 35% more accurate after fine-tuning.',
+    steps: [
+      'ChatGLM-6B, weights frozen',
+      'LoRA adapters trained on domain Q&A',
+      'About 35% more accurate answers'
+    ]
   },
   {
     title: 'Fuzzing strategy improvements for AFL',
     meta: 'UCAS · 2018 – 20',
-    line: 'Vulnerability discovery with fuzzing and symbolic execution.'
+    line: 'Vulnerability discovery with fuzzing and symbolic execution.',
+    steps: [
+      'Seed inputs',
+      'AFL with better mutation strategies',
+      'Symbolic execution for hard branches',
+      'Vulnerabilities found'
+    ]
   }
 ]
