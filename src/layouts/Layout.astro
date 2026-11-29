@@ -132,7 +132,7 @@ const canonical = new URL(Astro.url.pathname, Astro.site)
       gtag('config', 'G-0M79FQ0DWJ')
     </script>
   </head>
-  <body class="page min-h-screen flex flex-col">
+  <body class="page h-dvh overflow-hidden flex flex-col">
     <!-- The sky, clouds, sun, hills and meadow are kept from page to page;
          only the content between them is swapped -->
     <div class="page-sky" aria-hidden="true" transition:persist="sky"></div>
@@ -153,19 +153,49 @@ const canonical = new URL(Astro.url.pathname, Astro.site)
       aria-hidden="true"
       transition:persist="sun"></button>
     <div class="page-ground" aria-hidden="true" transition:persist="ground"></div>
-    <div class="mx-auto w-full max-w-5xl flex-1 flex flex-col px-6">
+    <div class="mx-auto w-full max-w-5xl px-6">
       <Header pathname={Astro.url.pathname} />
-      <main
-        class:list={[
-          'flex-1',
-          home ? 'flex flex-col pb-2' : 'pb-10',
-          !wide && 'mx-auto w-full max-w-2xl'
-        ]}
-      >
-        <slot />
-      </main>
+    </div>
+    <!-- Every page is one screen: the header, sky and meadow stay where
+         they are and the content scrolls between them -->
+    <div class:list={['page-scroll flex-1 min-h-0', !home && 'page-scroll-fade']} tabindex="-1">
+      <div class="mx-auto w-full max-w-5xl min-h-full flex flex-col px-6">
+        <main
+          class:list={[
+            'flex-1',
+            home ? 'flex flex-col pb-2' : 'pt-2 pb-12',
+            !wide && 'mx-auto w-full max-w-2xl'
+          ]}
+        >
+          <slot />
+        </main>
+      </div>
     </div>
     <Meadow />
+    <script>
+      // The content scrolls inside the page, so its place is remembered
+      // here: going back or forward returns to where the reader was, and
+      // the keyboard scrolls it without a click first
+      const places = new Map<string, number>()
+      const key = () => location.pathname + location.search
+      let returning = false
+      let shown = key()
+      addEventListener('popstate', () => (returning = true))
+      document.addEventListener('astro:before-preparation', () => {
+        const scroller = document.querySelector('.page-scroll')
+        if (scroller) places.set(shown, scroller.scrollTop)
+      })
+      document.addEventListener('astro:page-load', () => {
+        const scroller = document.querySelector<HTMLElement>('.page-scroll')
+        shown = key()
+        if (!scroller) return
+        const target = location.hash && document.getElementById(decodeURIComponent(location.hash.slice(1)))
+        if (returning) scroller.scrollTop = places.get(key()) ?? 0
+        else if (target) target.scrollIntoView()
+        returning = false
+        scroller.focus({ preventScroll: true })
+      })
+    </script>
     <script>
       // The sky leans a little with the pointer, the way a near thing moves
       // against a far one: each cloud shifts a few pixels, the larger ones
