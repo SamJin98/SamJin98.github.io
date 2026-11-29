@@ -11,11 +11,14 @@ const posts = (await getCollection('blog'))
 const postDate = (date: Date) =>
   date.toLocaleDateString('en-US', { month: 'short', year: 'numeric' })
 
+const pick = (title: string, meta: string) => {
+  const project = sideProjects.find(p => p.title === title)!
+  return { title, href: project.href!, meta }
+}
 const selected = [
   { title: 'Lynx code-generation benchmark', href: '/projects', meta: 'now' },
-  ...sideProjects
-    .filter(p => ['Second Look', 'AI4EDU study assistant'].includes(p.title))
-    .map(p => ({ title: p.title, href: p.href!, meta: p.meta.slice(0, 4) }))
+  pick('Hello Algo', '133k stars'),
+  pick('Second Look', '2026')
 ]
 
 const external = (href: string) => !href.startsWith('/')

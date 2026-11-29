@@ -215,7 +215,7 @@ export const sideProjects: ProjectItem[] = [
   },
   {
     title: 'Hello Algo',
-    meta: 'open source',
+    meta: 'open source · 133k stars',
     line: 'Contributor to an open-source data structures and algorithms course.',
     href: '/projects/2024-01-15_hello-algo',
     image: '2024-01-15_hello-algo/hello-algo_1.png',
