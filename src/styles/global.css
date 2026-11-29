@@ -324,6 +324,19 @@
     }
   }
 
+  /* Once the sky is being painted live (Sky.astro), the still sun, clouds
+     and glow step aside; the faint band of sky strokes stays */
+  [data-sky] .cloud,
+  [data-sky] .sun-glow {
+    display: none;
+  }
+
+  @media (min-width: 80rem) {
+    [data-sky] .page-sky {
+      mask-image: linear-gradient(to bottom, rgb(0 0 0 / var(--sky-strength)), transparent 75%);
+    }
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .cloud {
       animation: none;

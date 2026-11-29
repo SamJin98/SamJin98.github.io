@@ -4,6 +4,7 @@ import '../styles/mdx.css'
 import 'temml/dist/Temml-Local.css'
 import Header from '@/components/Header.astro'
 import Meadow from '@/components/Meadow.astro'
+import Sky from '@/components/Sky.astro'
 import { ClientRouter } from 'astro:transitions'
 
 interface Props {
@@ -136,6 +137,7 @@ const canonical = new URL(Astro.url.pathname, Astro.site)
     <!-- The sky, clouds, sun, hills and meadow are kept from page to page;
          only the content between them is swapped -->
     <div class="page-sky" aria-hidden="true" transition:persist="sky"></div>
+    <Sky />
     <div class="page-clouds" aria-hidden="true" transition:persist="clouds">
       <div class="cloud"></div>
       <div class="cloud"></div>

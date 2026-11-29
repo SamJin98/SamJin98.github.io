@@ -1,0 +1,485 @@
+---
+// The sun or moon and the clouds, painted on the GPU the same way as the
+// meadow, so they belong to the page instead of sitting on it.
+//
+// 1. The sky is drawn as soft colour: a disc for the sun or moon with rings
+//    of broken strokes fading out around it, and a few clouds whose shapes
+//    come from slowly changing noise. The side of each cloud that faces the
+//    sun is lit, and the nearer a cloud is to it, the warmer its light.
+// 2. The colour is pulled into flat dabs and lit as thick paint.
+//
+// When it rains (Meadow.astro decides when), the clouds grow grey and
+// heavy, the sun dims, and thin strokes of rain fall down the margins.
+//
+// Everything fades out towards the centre column, so nothing is painted
+// behind the text. Shown on wide screens only. Until this has started (or
+// where WebGL 2 is missing) the still pictures in global.css are used.
+---
+
+<canvas class="sky" aria-hidden="true" transition:persist="sky-paint"></canvas>
+
+<style>
+  .sky {
+    display: none;
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    z-index: -1;
+    pointer-events: none;
+  }
+
+  @media (min-width: 80rem) {
+    .sky {
+      display: block;
+    }
+  }
+</style>
+
+<script>
+  type RGB = [number, number, number]
+  const hex = (colour: string): RGB =>
+    [1, 3, 5].map(i => parseInt(colour.slice(i, i + 2), 16) / 255) as RGB
+
+  const palettes = {
+    light: {
+      core: hex('#f7cf52'),
+      rim: hex('#efa83a'),
+      halo: hex('#f4dc9c'),
+      haloFar: hex('#f3ead2'),
+      cloudLit: hex('#fdf9f1'),
+      cloudShade: hex('#dcbcb2'),
+      storm: hex('#a3a4ab'),
+      rain: hex('#7f8d9c'),
+      warmth: hex('#f8dc9a'),
+      haloStrength: 0.8,
+      cloudStrength: 0.85,
+      relief: 1,
+      shine: 0.1
+    },
+    dark: {
+      core: hex('#f3ecd4'),
+      rim: hex('#cfc7a8'),
+      halo: hex('#7d82b4'),
+      haloFar: hex('#34365c'),
+      cloudLit: hex('#6a6a98'),
+      cloudShade: hex('#2b2a48'),
+      storm: hex('#23243a'),
+      rain: hex('#a9b6d6'),
+      warmth: hex('#a9a6cf'),
+      haloStrength: 0.55,
+      cloudStrength: 0.8,
+      relief: 0.85,
+      shine: 0.06
+    }
+  }
+
+  const NOISE = /* glsl */ `
+    float hash(vec2 p) {
+      p = fract(p * vec2(123.34, 456.21));
+      p += dot(p, p + 45.32);
+      return fract(p.x * p.y);
+    }
+    float noise(vec2 p) {
+      vec2 i = floor(p), f = fract(p);
+      f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x),
+                 mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+    }
+    float fbm(vec2 p) {
+      float sum = 0.0, weight = 0.5;
+      for (int i = 0; i < 4; i++) {
+        sum += noise(p) * weight;
+        p = p * 2.03 + 17.1;
+        weight *= 0.5;
+      }
+      return sum / 0.9375;
+    }`
+
+  const QUAD_VS = /* glsl */ `#version 300 es
+    layout(location = 0) in vec2 aCorner;
+    out vec2 vUv;
+    void main() {
+      vUv = aCorner * 0.5 + 0.5;
+      gl_Position = vec4(aCorner, 0.0, 1.0);
+    }`
+
+  // The sky as soft colour, before it becomes paint
+  const SKY_FS = /* glsl */ `#version 300 es
+    precision highp float;
+    uniform vec2 uSize;       // the canvas, in CSS pixels
+    uniform vec3 uSun;        // centre x, centre y, radius
+    uniform float uTime, uNear, uClear, uRem, uNight, uRain;
+    uniform vec4 uClouds[5];  // x, y, width, seed
+    uniform vec3 uCore, uRim, uHalo, uHaloFar, uCloudLit, uCloudShade, uWarmth, uStorm;
+    uniform vec2 uStrength;   // halo, clouds
+    in vec2 vUv;
+    out vec4 outColor;
+    ${NOISE}
+    void over(inout vec4 under, vec3 colour, float alpha) {
+      under = vec4(colour * alpha, alpha) + under * (1.0 - alpha);
+    }
+    void main() {
+      vec2 p = vec2(vUv.x, 1.0 - vUv.y) * uSize;
+      vec4 c = vec4(0.0);
+      // Nothing is painted behind the text in the middle of the page
+      float fromCentre = abs(p.x - uSize.x * 0.5);
+      float margin = smoothstep(uClear, uClear + uRem * 7.0, fromCentre);
+
+      // The sun or moon. Around it the light is laid on in rings of short
+      // strokes that thin out with distance and turn very slowly.
+      vec2 d = p - uSun.xy;
+      float r = length(d) / uSun.z;
+      vec2 turn = d / max(length(d), 1e-3);
+      float spin = uTime * 0.012;
+      vec2 around = mat2(cos(spin), -sin(spin), sin(spin), cos(spin)) * turn;
+      float strokes = noise(around * 3.4 + vec2(r * 5.2 - uTime * 0.02, r * 2.9))
+        * 0.6 + noise(around * 8.0 + vec2(-r * 8.0, r * 4.3 + uTime * 0.015)) * 0.4;
+      float reach = exp(-max(r - 1.0, 0.0) * mix(0.85, 0.62, uNear));
+      // Under rain clouds the sun is dimmer and its light does not carry
+      float halo = reach * smoothstep(0.42, 0.56, strokes + reach * 0.16) * uStrength.x * (1.0 - uRain * 0.6);
+      // The halo may come a little way in from the margin, but not far
+      float sunSide = max(margin, smoothstep(4.2, 2.2, r));
+      vec3 haloColour = mix(uHalo, uHaloFar, smoothstep(1.0, 4.0, r));
+      over(c, haloColour, halo * sunSide * smoothstep(5.5, 3.0, r));
+
+      float edge = r + (noise(around * 3.0 + 4.0) - 0.5) * 0.12;
+      float disc = smoothstep(1.05, 0.93, edge);
+      vec2 inside = d / uSun.z;
+      float swirl = noise(mat2(cos(r * 2.4 + spin * 3.0), -sin(r * 2.4 + spin * 3.0),
+                               sin(r * 2.4 + spin * 3.0), cos(r * 2.4 + spin * 3.0)) * inside * 3.6);
+      vec3 body = mix(uCore, uRim, smoothstep(0.25, 1.05, r) * 0.7 + (swirl - 0.5) * 0.5);
+      // The moon has its grey seas
+      body = mix(body, uRim * 0.82, uNight * smoothstep(0.55, 0.75, fbm(inside * 1.7 + 3.0)) * 0.6);
+      body += uNear * 0.05;
+      body = mix(body, uStorm, uRain * 0.22);
+      over(c, body, disc);
+
+      // Clouds: soft heaps with flatter undersides, their outlines always
+      // slowly changing, lit from the side the sun or moon is on
+      for (int i = 0; i < 5; i++) {
+        vec4 cloud = uClouds[i];
+        if (cloud.z < 1.0) continue;
+        vec2 q = (p - cloud.xy) / cloud.z;
+        q.y *= 2.3;
+        if (abs(q.x) > 1.5 || abs(q.y) > 1.5) continue;
+        float seed = cloud.w * 31.7;
+        float shape = fbm(q * 2.1 + seed + vec2(uTime * 0.011, uTime * 0.004));
+        float wisps = noise(vec2(q.x * 3.0 + seed, q.y * 9.0) + uTime * 0.02);
+        // Dry-brush streaks along the stroke break up the outline
+        float streaks = noise(vec2(p.x * 0.016, p.y * 0.2) + seed);
+        float heap = 0.56 - length(q * vec2(1.0, 1.0 + step(0.0, q.y) * 0.9))
+          + (shape - 0.5) * 0.8 + (wisps - 0.5) * 0.16 + (streaks - 0.5) * 0.18;
+        float density = smoothstep(0.0, 0.2, heap) * (0.86 + 0.14 * streaks);
+        vec2 toSun = normalize(uSun.xy - cloud.xy);
+        float lit = smoothstep(-0.25, 0.4, dot(q, toSun * vec2(1.0, 1.6)) + (shape - 0.5) * 0.7 - q.y * 0.25);
+        float close = exp(-length(uSun.xy - p) / (uSun.z * 7.0));
+        vec3 colour = mix(uCloudShade, mix(uCloudLit, uWarmth, close * 0.75), lit);
+        // Long horizontal strokes of slightly different paint
+        colour *= 0.92 + 0.16 * streaks;
+        // Rain clouds are greyer and heavier
+        colour = mix(colour, uStorm * (0.85 + 0.3 * lit), uRain * 0.6);
+        over(c, colour, density * min(1.0, uStrength.y * (1.0 + uRain * 0.2)) * margin);
+      }
+      outColor = c;
+    }`
+
+  // Into flat dabs: the calmest of four neighbouring patches gives its colour
+  const DAB_FS = /* glsl */ `#version 300 es
+    precision highp float;
+    uniform sampler2D uScene;
+    uniform vec2 uStep;
+    in vec2 vUv;
+    out vec4 outColor;
+    void main() {
+      // Most of the sky is bare paper: skip it
+      float any = texture(uScene, vUv).a
+        + texture(uScene, vUv + uStep * 3.0).a + texture(uScene, vUv - uStep * 3.0).a
+        + texture(uScene, vUv + uStep * vec2(3.0, -3.0)).a + texture(uScene, vUv + uStep * vec2(-3.0, 3.0)).a;
+      if (any == 0.0) { outColor = vec4(0.0); return; }
+      vec4 sum[4];
+      vec4 squares[4];
+      for (int k = 0; k < 4; k++) { sum[k] = vec4(0.0); squares[k] = vec4(0.0); }
+      for (int j = -3; j <= 3; j++) {
+        for (int i = -3; i <= 3; i++) {
+          vec4 c = texture(uScene, vUv + vec2(float(i), float(j)) * uStep);
+          vec4 cc = c * c;
+          if (i <= 0 && j <= 0) { sum[0] += c; squares[0] += cc; }
+          if (i >= 0 && j <= 0) { sum[1] += c; squares[1] += cc; }
+          if (i <= 0 && j >= 0) { sum[2] += c; squares[2] += cc; }
+          if (i >= 0 && j >= 0) { sum[3] += c; squares[3] += cc; }
+        }
+      }
+      float calmest = 1e9;
+      vec4 chosen = vec4(0.0);
+      for (int k = 0; k < 4; k++) {
+        vec4 mean = sum[k] / 16.0;
+        vec4 spread = abs(squares[k] / 16.0 - mean * mean);
+        float v = spread.r + spread.g + spread.b + spread.a;
+        if (v < calmest) { calmest = v; chosen = mean; }
+      }
+      outColor = chosen;
+    }`
+
+  // Lit as thick paint. The height comes from the colour and the bristle
+  // furrows, not from the outline, so shapes have no raised rim.
+  const RELIEF_FS = /* glsl */ `#version 300 es
+    precision highp float;
+    uniform sampler2D uPaint;
+    uniform vec2 uStep, uSize;
+    uniform vec3 uSun;
+    uniform float uRelief, uShine, uRain, uTime, uClear, uRem;
+    uniform vec3 uRainTint;
+    in vec2 vUv;
+    out vec4 outColor;
+    ${NOISE}
+    float height(vec2 uv) {
+      vec4 c = texture(uPaint, uv);
+      vec2 p = vec2(uv.x, 1.0 - uv.y) * uSize;
+      // Furrows run round the sun and along the clouds
+      vec2 d = p - uSun.xy;
+      float r = length(d) / uSun.z;
+      float ringed = noise(vec2(r * 9.0, 3.0) + d / max(length(d), 1e-3) * 1.6);
+      float level = noise(vec2(p.x * 0.05, p.y * 0.45)) * 0.6 + noise(vec2(p.x * 0.025, p.y * 0.2)) * 0.4;
+      float furrows = mix(level, ringed, smoothstep(5.0, 2.5, r));
+      return dot(c.rgb, vec3(0.8, 1.2, 0.7)) * 0.3 + c.a * furrows * 0.8 * mix(0.55, 1.0, smoothstep(0.8, 1.3, r));
+    }
+    void main() {
+      vec4 c = texture(uPaint, vUv);
+      vec4 painted = vec4(0.0);
+      if (c.a > 0.0) {
+        float dx = height(vUv + vec2(uStep.x, 0.0)) - height(vUv - vec2(uStep.x, 0.0));
+        float dy = height(vUv - vec2(0.0, uStep.y)) - height(vUv + vec2(0.0, uStep.y));
+        float shade = clamp((dx * 0.62 + dy * 0.78) * 2.2 * uRelief, -1.0, 1.0);
+        vec3 lit = c.rgb * (1.0 + shade * 0.42) + c.a * uShine * pow(max(shade, 0.0), 2.0) * vec3(1.0, 0.97, 0.86);
+        painted = vec4(lit, c.a);
+      }
+      // Rain: thin slanted strokes falling down the margins, drawn last so
+      // they stay fine. Each slanted column has its own drops and speed.
+      if (uRain > 0.01) {
+        vec2 p = vec2(vUv.x, 1.0 - vUv.y) * uSize;
+        float margin = smoothstep(uClear, uClear + uRem * 5.0, abs(p.x - uSize.x * 0.5));
+        float u = (p.x - p.y * 0.22) / 11.0;
+        float column = floor(u);
+        float pace = hash(vec2(column, 7.0));
+        float along = fract(p.y / (190.0 + 130.0 * pace) - uTime * (2.2 + pace * 1.3) + pace * 17.0);
+        float drop = smoothstep(0.0, 0.13, along) * step(along, 0.15) * step(0.5, hash(vec2(column, 3.0)));
+        float fine = smoothstep(0.11, 0.03, abs(fract(u) - 0.5));
+        float a = drop * fine * uRain * margin * 0.42;
+        painted = vec4(uRainTint * a, a) + painted * (1.0 - a);
+      }
+      outColor = painted;
+    }`
+
+  const canvas = document.querySelector<HTMLCanvasElement>('canvas.sky')
+  const gl = canvas?.getContext('webgl2', { antialias: false, depth: false, premultipliedAlpha: true })
+
+  if (canvas && gl) {
+    const root = document.documentElement
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+    const theme = () => (root.classList.contains('dark') ? 'dark' : 'light')
+    let width = 0
+    let height = 0
+    let rem = 16
+    let sun = [0, 0, 1]
+    let frame = 0
+    let drawn = 0
+    let near = 0
+    let nowNear = 0
+    let raining = false
+    const pointer = { x: 0.5, y: 0.5, nowX: 0.5, nowY: 0.5 }
+
+    const program = (fragment: string) => {
+      const made = gl.createProgram()!
+      for (const [type, source] of [
+        [gl.VERTEX_SHADER, QUAD_VS],
+        [gl.FRAGMENT_SHADER, fragment]
+      ] as const) {
+        const shader = gl.createShader(type)!
+        gl.shaderSource(shader, source)
+        gl.compileShader(shader)
+        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS))
+          console.warn('sky shader', gl.getShaderInfoLog(shader))
+        gl.attachShader(made, shader)
+      }
+      gl.linkProgram(made)
+      const uniforms: Record<string, WebGLUniformLocation | null> = {}
+      const n = gl.getProgramParameter(made, gl.ACTIVE_UNIFORMS)
+      for (let i = 0; i < n; i++) {
+        const name = gl.getActiveUniform(made, i)!.name.replace('[0]', '')
+        uniforms[name] = gl.getUniformLocation(made, name)
+      }
+      return { made, uniforms }
+    }
+    const sky = program(SKY_FS)
+    const dab = program(DAB_FS)
+    const relief = program(RELIEF_FS)
+
+    gl.bindVertexArray(gl.createVertexArray())
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW)
+    gl.enableVertexAttribArray(0)
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
+
+    const target = () => ({ texture: gl.createTexture(), buffer: gl.createFramebuffer() })
+    const soft = target()
+    const dabbed = target()
+    const size = (t: ReturnType<typeof target>) => {
+      gl.bindTexture(gl.TEXTURE_2D, t.texture)
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, canvas.width, canvas.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, t.buffer)
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t.texture, 0)
+    }
+
+    // Where the clouds rest: which side, how far out into the margin
+    // (0 at the text, 1 at the window's edge), how far down and how wide,
+    // in rem, and how much each moves with the pointer
+    const clouds = [
+      { side: -1, out: 0.56, y: 9, wide: 17, depth: 14, seed: 0.13 },
+      { side: 1, out: 0.42, y: 15.5, wide: 13, depth: 9, seed: 0.47 },
+      { side: 1, out: 0.6, y: 27.5, wide: 15, depth: 11, seed: 0.71 },
+      { side: -1, out: 0.66, y: 31, wide: 11, depth: 6, seed: 0.89 }
+    ]
+
+    const paint = (now: number) => {
+      const t = still ? 40 : now / 1000
+      // Meadow.astro decides when it rains
+      const rain: number = (window as any).__weather?.rain ?? 0
+      raining = rain > 0.01
+      const palette = palettes[theme()]
+      const night = theme() === 'dark' ? 1 : 0
+      pointer.nowX += (pointer.x - pointer.nowX) * 0.08
+      pointer.nowY += (pointer.y - pointer.nowY) * 0.08
+      nowNear += (near - nowNear) * 0.1
+
+      // The text column is 32rem to each side of the middle
+      const clear = 33.5 * rem
+      const room = Math.max(0, width / 2 - clear)
+      const places = new Float32Array(20)
+      clouds.forEach((cloud, i) => {
+        const wide = Math.min(cloud.wide * rem, room * 1.5) * (1 + rain * 0.3)
+        const sway = Math.sin(t * 0.021 + cloud.seed * 40) * 1.4 * rem
+        places.set(
+          [
+            width / 2 + cloud.side * (clear + room * cloud.out) + sway + (0.5 - pointer.nowX) * cloud.depth * 2,
+            cloud.y * rem + Math.sin(t * 0.013 + cloud.seed * 9) * 0.3 * rem + (0.5 - pointer.nowY) * cloud.depth * 0.6,
+            room > 5 * rem ? wide : 0,
+            cloud.seed
+          ],
+          i * 4
+        )
+      })
+
+      gl.viewport(0, 0, canvas.width, canvas.height)
+      gl.disable(gl.BLEND)
+      gl.clearColor(0, 0, 0, 0)
+      gl.activeTexture(gl.TEXTURE0)
+
+      gl.bindFramebuffer(gl.FRAMEBUFFER, soft.buffer)
+      gl.clear(gl.COLOR_BUFFER_BIT)
+      gl.useProgram(sky.made)
+      gl.uniform2f(sky.uniforms.uSize, width, height)
+      gl.uniform3f(sky.uniforms.uSun, sun[0], sun[1], sun[2])
+      gl.uniform1f(sky.uniforms.uTime, t)
+      gl.uniform1f(sky.uniforms.uNear, nowNear)
+      gl.uniform1f(sky.uniforms.uClear, clear)
+      gl.uniform1f(sky.uniforms.uRem, rem)
+      gl.uniform1f(sky.uniforms.uNight, night)
+      gl.uniform1f(sky.uniforms.uRain, rain)
+      gl.uniform3fv(sky.uniforms.uStorm, palette.storm)
+      gl.uniform4fv(sky.uniforms.uClouds, places)
+      gl.uniform3fv(sky.uniforms.uCore, palette.core)
+      gl.uniform3fv(sky.uniforms.uRim, palette.rim)
+      gl.uniform3fv(sky.uniforms.uHalo, palette.halo)
+      gl.uniform3fv(sky.uniforms.uHaloFar, palette.haloFar)
+      gl.uniform3fv(sky.uniforms.uCloudLit, palette.cloudLit)
+      gl.uniform3fv(sky.uniforms.uCloudShade, palette.cloudShade)
+      gl.uniform3fv(sky.uniforms.uWarmth, palette.warmth)
+      gl.uniform2f(sky.uniforms.uStrength, palette.haloStrength, palette.cloudStrength)
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+
+      const reach = canvas.width / width
+      gl.bindFramebuffer(gl.FRAMEBUFFER, dabbed.buffer)
+      gl.useProgram(dab.made)
+      gl.bindTexture(gl.TEXTURE_2D, soft.texture)
+      gl.uniform1i(dab.uniforms.uScene, 0)
+      gl.uniform2f(dab.uniforms.uStep, (reach * 0.9) / canvas.width, (reach * 0.9) / canvas.height)
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+      gl.clear(gl.COLOR_BUFFER_BIT)
+      gl.useProgram(relief.made)
+      gl.bindTexture(gl.TEXTURE_2D, dabbed.texture)
+      gl.uniform1i(relief.uniforms.uPaint, 0)
+      gl.uniform2f(relief.uniforms.uStep, reach / canvas.width, reach / canvas.height)
+      gl.uniform2f(relief.uniforms.uSize, width, height)
+      gl.uniform3f(relief.uniforms.uSun, sun[0], sun[1], sun[2])
+      gl.uniform1f(relief.uniforms.uRelief, palette.relief)
+      gl.uniform1f(relief.uniforms.uShine, palette.shine)
+      gl.uniform1f(relief.uniforms.uRain, rain)
+      gl.uniform1f(relief.uniforms.uTime, t)
+      gl.uniform1f(relief.uniforms.uClear, clear)
+      gl.uniform1f(relief.uniforms.uRem, rem)
+      gl.uniform3fv(relief.uniforms.uRainTint, palette.rain)
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+    }
+
+    const resize = () => {
+      const box = canvas.getBoundingClientRect()
+      const button = document.querySelector('.page-sun')?.getBoundingClientRect()
+      if (!box.width || !button?.width) {
+        // Too narrow for the painted sky: the still pictures take over
+        delete root.dataset.sky
+        width = 0
+        return
+      }
+      // The sky moves slowly and softly, so it is painted smaller and
+      // stretched; this keeps it light on the graphics card
+      const ratio = Math.min(devicePixelRatio || 1, 1.5)
+      width = box.width
+      height = box.height
+      rem = parseFloat(getComputedStyle(root).fontSize) || 16
+      // The button over the sun or moon marks its place and size
+      sun = [button.left + button.width / 2 - box.left, button.top + button.height / 2 - box.top, button.width * 0.4]
+      canvas.width = Math.max(1, Math.round(width * ratio))
+      canvas.height = Math.max(1, Math.round(height * ratio))
+      size(soft)
+      size(dabbed)
+      root.dataset.sky = 'painted'
+      paint(performance.now())
+    }
+
+    // The sky changes slowly: twenty pictures a second is plenty, except
+    // while rain is falling
+    const loop = (now: number) => {
+      if (width && now - drawn > (raining ? 12 : 48)) {
+        drawn = now
+        paint(now)
+      }
+      frame = still ? 0 : requestAnimationFrame(loop)
+    }
+
+    addEventListener('pointermove', event => {
+      pointer.x = event.clientX / innerWidth
+      pointer.y = event.clientY / innerHeight
+      const distance = Math.hypot(sun[0] - event.clientX, sun[1] - event.clientY)
+      near = Math.max(0, 1 - distance / (sun[2] * 9)) ** 1.5
+    })
+    addEventListener('resize', resize)
+
+    let shown = theme()
+    new MutationObserver(() => {
+      if (shown === theme()) return
+      shown = theme()
+      if (width) paint(performance.now())
+    }).observe(root, { attributes: true, attributeFilter: ['class'] })
+
+    resize()
+    if (!still) frame = requestAnimationFrame(loop)
+  }
+</script>
