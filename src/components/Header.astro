@@ -96,7 +96,8 @@ const isActive = (href: string) =>
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     if (!document.startViewTransition || reduced) return apply(dark)
 
-    // Grow the new theme as a circle from the toggle until it covers the page
+    // Spread the new theme from the toggle as a soft-edged circle until it
+    // covers the page
     const button = event.currentTarget as HTMLElement
     const { left, top, width, height } = button.getBoundingClientRect()
     const x = left + width / 2
@@ -106,19 +107,21 @@ const isActive = (href: string) =>
       Math.max(y, window.innerHeight - y)
     )
 
+    // The circle's edge is soft: the outer part of it fades out, so it has
+    // to grow past the far corner before the whole page is covered
+    const size = (radius / 0.72) * 2
     root.classList.add('theme-transition')
     const transition = document.startViewTransition(() => apply(dark))
     transition.ready.then(() => {
       root.animate(
         {
-          clipPath: [
-            `circle(0px at ${x}px ${y}px)`,
-            `circle(${radius}px at ${x}px ${y}px)`
-          ]
+          maskSize: ['0px 0px', `${size}px ${size}px`],
+          maskPosition: [`${x}px ${y}px`, `${x - size / 2}px ${y - size / 2}px`]
         },
         {
-          duration: 600,
-          easing: 'cubic-bezier(0.4, 0, 0.2, 1)',
+          duration: 950,
+          easing: 'cubic-bezier(0.45, 0, 0.2, 1)',
+          fill: 'both',
           pseudoElement: '::view-transition-new(root)'
         }
       )

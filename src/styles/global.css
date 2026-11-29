@@ -126,6 +126,48 @@
     );
   }
 
+  /* Back to the top of a long page: beside the reading column, just above
+     the grass, and only there once the reader has scrolled */
+  .to-top {
+    position: absolute;
+    right: max(1rem, calc(50% - 21rem - 4.5rem));
+    bottom: calc(var(--paint-width) * 0.076 + 3rem);
+    display: grid;
+    place-items: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: 50%;
+    border: 1px solid color-mix(in oklab, var(--foreground) 16%, transparent);
+    background: color-mix(in oklab, var(--background) 88%, transparent);
+    color: color-mix(in oklab, var(--foreground) 70%, transparent);
+    cursor: pointer;
+    opacity: 0;
+    visibility: hidden;
+    translate: 0 0.4rem;
+    transition:
+      opacity 0.3s,
+      translate 0.3s,
+      visibility 0.3s,
+      color 0.2s,
+      border-color 0.2s;
+  }
+
+  /* List pages use the full container, so the button moves out past it */
+  .to-top[data-wide] {
+    right: max(1rem, calc(50% - 32rem - 3.75rem));
+  }
+
+  .to-top[data-shown] {
+    opacity: 1;
+    visibility: visible;
+    translate: 0 0;
+  }
+
+  .to-top:hover {
+    color: var(--accent);
+    border-color: color-mix(in oklab, var(--accent) 55%, transparent);
+  }
+
   .page-sky,
   .page-ground {
     position: absolute;
@@ -311,24 +353,25 @@
 }
 
 /* Theme toggle: circular reveal driven from Header.astro */
-.theme-transition::view-transition-old(root),
-.theme-transition::view-transition-new(root) {
+/* The new theme spreads out from the sun, moon or header button as a
+   circle with a soft edge, over the old one, which stays put underneath.
+   The circle is a mask that Header.astro grows from the button. */
+.theme-transition::view-transition-old(root) {
   animation: none;
   mix-blend-mode: normal;
 }
 
-.theme-switching *,
-.theme-switching *::before,
-.theme-switching *::after {
-  transition: none !important;
+.theme-transition::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+  mask-image: radial-gradient(circle closest-side, #000 72%, transparent);
+  mask-repeat: no-repeat;
 }
-
-/* Page transitions between pages of the site (titles paired in Layout.astro) */
 
 /* The page itself swaps at once (a cross-fade reads as a flash); only the
    title moves */
-::view-transition-old(root),
-::view-transition-new(root) {
+:root:not(.theme-transition)::view-transition-old(root),
+:root:not(.theme-transition)::view-transition-new(root) {
   animation: none;
 }
 

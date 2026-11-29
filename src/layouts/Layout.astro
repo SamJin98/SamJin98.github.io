@@ -171,6 +171,25 @@ const canonical = new URL(Astro.url.pathname, Astro.site)
         </main>
       </div>
     </div>
+    {
+      !home && (
+        <button class="to-top" type="button" aria-label="Back to top" data-wide={wide || undefined}>
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d="M12 19V5m-6 6 6-6 6 6" />
+          </svg>
+        </button>
+      )
+    }
     <Meadow />
     <script>
       // The content scrolls inside the page, so its place is remembered
@@ -194,6 +213,28 @@ const canonical = new URL(Astro.url.pathname, Astro.site)
         else if (target) target.scrollIntoView()
         returning = false
         scroller.focus({ preventScroll: true })
+
+        // The button back to the top shows once the reader has scrolled a little
+        const up = document.querySelector<HTMLElement>('.to-top')
+        if (up) {
+          const show = () => up.toggleAttribute('data-shown', scroller.scrollTop > 240)
+          scroller.addEventListener('scroll', show, { passive: true })
+          show()
+          up.addEventListener('click', () => {
+            const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
+            scroller.scrollTo({ top: 0, behavior: calm ? 'auto' : 'smooth' })
+            scroller.focus({ preventScroll: true })
+          })
+        }
+      })
+    </script>
+    <script>
+      // Fetch the other theme's pictures ahead of time, so nothing pops in
+      // while the theme is changing
+      addEventListener('load', () => {
+        const other = document.documentElement.classList.contains('dark') ? 'light' : 'dark'
+        for (const name of ['sky-top', 'ground', 'paper', 'clouds'])
+          new Image().src = `/paint/${name}-${other}.webp`
       })
     </script>
     <script>
