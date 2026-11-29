@@ -112,8 +112,10 @@ const isActive = (href: string) =>
     const size = (radius / 0.72) * 2
     root.classList.add('theme-transition')
     const transition = document.startViewTransition(() => apply(dark))
-    transition.ready.then(() => {
-      root.animate(
+    let reveal: Animation | undefined
+    transition.ready
+      .then(() => {
+      reveal = root.animate(
         {
           maskSize: ['0px 0px', `${size}px ${size}px`],
           maskPosition: [`${x}px ${y}px`, `${x - size / 2}px ${y - size / 2}px`]
@@ -125,8 +127,15 @@ const isActive = (href: string) =>
           pseudoElement: '::view-transition-new(root)'
         }
       )
+      })
+      // Skipped (another transition started): the theme has changed anyway
+      .catch(() => {})
+    transition.finished.finally(() => {
+      // Left in place, the finished animation would attach itself to the
+      // next page transition and hold it open
+      reveal?.cancel()
+      root.classList.remove('theme-transition')
     })
-    transition.finished.finally(() => root.classList.remove('theme-transition'))
   }
   // The header button, and the sun or moon in the corner of the sky. The
   // header is swapped with each page, so its button is bound again; the
