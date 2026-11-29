@@ -18,9 +18,17 @@ const isActive = (href: string) =>
 ---
 
 <header class="flex items-center justify-between py-5">
-  <a href="/" class="font-medium text-foreground hover:text-accent transition-colors">
-    Sam Jin
-  </a>
+  {
+    /* On the home page the large heading is the name. On the other pages
+       it sits here, and moves between the two places as pages change. */
+    pathname === '/' ? (
+      <span aria-hidden="true" />
+    ) : (
+      <a href="/" class="site-name font-medium text-foreground hover:text-accent transition-colors">
+        Sam Jin
+      </a>
+    )
+  }
   <nav class="flex items-center gap-6 text-[0.9375rem] font-medium">
     {
       links.map(link => (

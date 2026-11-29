@@ -395,6 +395,26 @@
   --title-ratio: 0.583;
 }
 
+/* The name: large on the home page, small in the corner elsewhere. Going
+   from one to the other it travels and changes size, each version keeping
+   its own proportions while one fades into the other. Left alone while
+   the theme is changing, so that it is revealed with the rest of the page. */
+:root:not(.theme-transition) .site-name {
+  view-transition-name: site-name;
+}
+
+::view-transition-group(site-name) {
+  animation-duration: 500ms;
+  animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+::view-transition-old(site-name),
+::view-transition-new(site-name) {
+  width: auto;
+  height: 100%;
+  animation-duration: 500ms;
+}
+
 ::view-transition-group(page-title) {
   animation-duration: 450ms;
   animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
