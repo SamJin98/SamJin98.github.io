@@ -1,6 +1,8 @@
 ---
 import Layout from '@/layouts/Layout.astro'
 import TrainingCurve from '@/components/TrainingCurve.astro'
+import GitHubActivity from '@/components/GitHubActivity.astro'
+import activity from '@/data/github-activity.json'
 import { getCollection } from 'astro:content'
 import { personalInfo, timeline, sideProjects } from '@/lib/data'
 
@@ -88,8 +90,15 @@ const link = 'text-accent hover:underline underline-offset-4'
 
     <section>
       <h2 class="head">Training curve</h2>
-      <figure class="mt-2 max-w-[23rem]">
+      <figure class="fig mt-2 max-w-[23rem]">
         <TrainingCurve checkpoints={timeline} />
+      </figure>
+      <figure class="fig mt-4 max-w-[23rem]">
+        <figcaption class="flex items-baseline justify-between pl-[6.5%] pr-[2.3%] font-mono text-[0.6875rem] text-faint">
+          <span>GitHub</span>
+          <span class="whitespace-nowrap">{activity.total} contributions this year</span>
+        </figcaption>
+        <GitHubActivity />
       </figure>
     </section>
   </div>
@@ -177,6 +186,17 @@ const link = 'text-accent hover:underline underline-offset-4'
   @media (min-width: 64rem) and (max-height: 71.99rem) {
     .job:not(.on) .desc {
       display: none;
+    }
+  }
+
+  /* On short laptop screens both figures shrink together so the page
+     still fits one screen */
+  @media (min-width: 64rem) and (max-height: 56rem) {
+    .fig {
+      max-width: 16rem;
+    }
+    .fig + .fig {
+      margin-top: 0.5rem;
     }
   }
 
