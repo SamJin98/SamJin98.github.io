@@ -6,6 +6,7 @@ import Header from '@/components/Header.astro'
 import Meadow from '@/components/Meadow.astro'
 import Sky from '@/components/Sky.astro'
 import { ClientRouter } from 'astro:transitions'
+import Analytics from '@vercel/analytics/astro'
 
 interface Props {
   title?: string
@@ -282,5 +283,6 @@ const canonical = new URL(Astro.url.pathname, Astro.site)
           if (!frame) frame = requestAnimationFrame(ease)
         })
     </script>
+    <Analytics />
   </body>
 </html>
